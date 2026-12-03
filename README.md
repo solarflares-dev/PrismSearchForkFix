@@ -143,7 +143,7 @@ Copy [`examples/default.toml`](examples/default.toml) to `prism.toml` or pass yo
 | `bind` | `"127.0.0.1:8080"` | Local IP and port to listen on. |
 | `sources` | DuckDuckGo, Bing, Startpage, Yahoo | Enabled providers, in preference order for equal scores. Each search can use a subset. |
 | `favicon_mode` | `"local"` | `"duckduckgo"` opts into remote favicons; `"local"` uses no network for icons. |
-| `theme` | `"default"` | System light/dark, or `"mango"` for an opt-in dark desktop theme. |
+| `theme` | `"default"` | System light/dark |
 | `theme_css` | Unset | Local `.css` file loaded after the built-in theme; relative paths resolve beside the config. |
 | `browser_search` | `"post_only"` | Set `"url"` to allow `/search?q=%s` for browser address bars. |
 | `result_limit` | `24` | Merged results per search (1–40). |
