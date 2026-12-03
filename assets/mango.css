@@ -1,0 +1,13 @@
+:root {
+  color-scheme: dark;
+  --background: #1b1e26;
+  --surface: #242833;
+  --surface-soft: #242833;
+  --border: #393e4c;
+  --text: #e6e9f2;
+  --muted: #aab1c5;
+  --accent: #89a1e2;
+  --accent-text: #1b1e26;
+  --font: "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, monospace;
+  --radius: 6px;
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=PrismSearch local metasearch
+
+[Service]
+EnvironmentFile=-%h/.config/prism-search/search.env
+ExecStart=%h/.local/bin/prism-search %h/.config/prism-search/config.toml
+Restart=on-failure
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,20 @@
+.weather-current { display: flex; align-items: center; gap: 1rem; }
+.weather-current strong { font-size: 2rem; }
+.weather-icon { font-size: 2.75rem; line-height: 1; }
+.weather-details { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+.weather-hourly { max-width: 48rem; }
+.weather-chart { display: block; width: 100%; height: auto; overflow: visible; color: var(--text); }
+.weather-range { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; color: var(--muted); }
+.weather-axis, .weather-line, .weather-dot, .weather-crosshair { vector-effect: non-scaling-stroke; }
+.weather-axis { stroke: currentColor; opacity: .35; }
+.weather-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.weather-dot { fill: var(--accent); stroke: var(--surface-soft); stroke-width: 2; pointer-events: none; }
+.weather-hit { fill: transparent; cursor: pointer; }
+.weather-crosshair { stroke: currentColor; stroke-width: 1; stroke-dasharray: 3 3; visibility: hidden; pointer-events: none; }
+.weather-point:hover .weather-crosshair, .weather-point:focus .weather-crosshair, .weather-point.is-active .weather-crosshair { visibility: visible; }
+.weather-point:focus-visible { outline: none; }
+.weather-point:focus-visible .weather-dot { stroke: var(--text); stroke-width: 3; }
+.weather-detail { min-height: 1.5em; }
+.weather-hourly table { border-collapse: collapse; text-align: left; }
+.weather-hourly th, .weather-hourly td { padding: .3rem 1.5rem .3rem 0; }
+@media (forced-colors: active) { .weather-line, .weather-dot { stroke: CanvasText; } .weather-dot { fill: Canvas; } }

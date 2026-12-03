@@ -1,0 +1,10 @@
+#!/sbin/openrc-run
+
+supervisor=supervise-daemon
+command=/usr/local/bin/prism-search
+command_args=/etc/prism-search/config.toml
+command_user=prism-search:prism-search
+
+depend() {
+    use net
+}

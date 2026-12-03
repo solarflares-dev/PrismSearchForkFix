@@ -1,0 +1,25 @@
+.rich-card [data-rich-calculator], .rich-card [data-rich-conversion],
+.rich-card [data-rich-timer], .rich-card [data-rich-color] {
+  display: grid;
+  gap: .75rem;
+  max-width: 32rem;
+}
+.rich-card label { display: grid; gap: .3rem; }
+.rich-card label:has([type="checkbox"]) { display: flex; align-items: center; gap: .5rem; }
+.rich-card input, .rich-card select, .rich-keypad button, [data-calc-use] {
+  min-height: 2.75rem;
+  max-width: 100%;
+  padding: .35rem .65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+.rich-card [type="checkbox"], .rich-card [type="color"] { padding: 0; }
+.rich-card [type="checkbox"] { min-height: auto; accent-color: var(--accent); }
+.rich-card .rich-value, .rich-card [role="status"], .rich-card [data-color-rgb] { margin: 0; }
+.rich-card [role="status"]:empty { display: none; }
+.rich-keypad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
+.rich-keypad button:hover, [data-calc-use]:hover { border-color: var(--accent); }
+.rich-keypad [data-calc-key="="] { background: var(--accent); color: var(--accent-text); }
+[data-calc-use] { justify-self: start; }
