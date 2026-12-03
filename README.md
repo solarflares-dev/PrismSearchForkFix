@@ -2,7 +2,7 @@
   <img src="assets/prism.svg" width="88" height="88" alt="">
   <h1>PrismSearch</h1>
   <p><strong>Multiple sources, one search.</strong></p>
-  <p>A self-hosted metasearch engine for personal use. One Rust binary, no database, and no account to set up.</p>
+  <p>A self-hosted metasearch engine.</p>
   <p><a href="#linux-setup">Linux</a> · <a href="#windows-setup-wsl-2">Windows (WSL 2)</a> · <a href="#use-as-a-browser-search-engine">Browser search</a> · <a href="#privacy-and-hosting">Privacy</a></p>
 </div>
 
