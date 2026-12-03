@@ -191,8 +191,6 @@ The calculator, converter, timer, and color picker run locally after the first r
 
 Add a detector to `src/rich.rs` to extend the local panels. JavaScript enables the interactive controls; ordinary searches and settings do not require it.
 
-[`examples/mango.toml`](examples/mango.toml) matches the Quickshell/MangoWC setup: graphite surfaces, a blue `#89a1e2` accent, 6 px corners, and a local JetBrains Mono Nerd Font with fallbacks. It does not change your desktop or the app defaults. Override tokens such as `--background`, `--surface`, `--accent`, `--font`, `--radius`, and `--content-width` via `theme_css` or see [`assets/site.css`](assets/site.css) for the full set.
-
 ## Search over I2P
 
 Run an I2P router with an HTTP proxy and a clearnet outproxy that supports HTTPS CONNECT. In your PrismSearch config:
