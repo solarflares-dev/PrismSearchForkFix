@@ -6,13 +6,16 @@
   <p><a href="#linux-setup">Linux</a> · <a href="#windows-setup-wsl-2">Windows (WSL 2)</a> · <a href="#use-as-a-browser-search-engine">Browser search</a> · <a href="#privacy-and-hosting">Privacy</a></p>
 </div>
 
+# AI USAGE DISCLAIMER
+This was a blow off project that i made for personal usage originally thus extreme AI usage. I did not care too much about this project beyond being usable and replacing SearXNG with something prettier and a bit more feature dense. Its pretty decent for what it is and does give me pretty good search results while looking okay so it gets the job done. This is like literally the only thing that hasn't been done by Chatgpt 6.2 Sol is this little notice, i didn't intend to publish this originally.
+
 ## What you get
 
 - **Merged Web results.** Search DuckDuckGo, Bing, Startpage, and Yahoo in parallel. Duplicate URLs are merged and results show their sources. Brave Search, Wikipedia, Marginalia, and a local YaCy index are optional.
 - **More ways to search.** Browse images, videos, news, shopping, and maps. Try Rich Results for calculations, conversions, timers, and colors.
 - **Your instance, your settings.** Pick sources and themes from the local web UI. Add an I2P proxy, an optional AI Overview, or a custom browser search shortcut.
 
-PrismSearch listens on localhost by default. It does not save search history, but enabled providers still receive your query. Keep it private; there is no built-in sign-in.
+PrismSearch listens on localhost by default. It does not save search history, but enabled providers still receive your query.
 
 ## Linux setup
 
@@ -218,20 +221,6 @@ The adapters read public HTML, not a guaranteed API. Markup changes, bot checks,
 - **The server won’t start.** Check the terminal for errors or use `journalctl --user -u prism-search.service -n 30` for the systemd install. If port 8080 is in use, stop the other process or change `bind` to another loopback port in your TOML file. Update any browser shortcut to match.
 - **A source says it’s unavailable.** Public HTML providers can rate-limit, challenge, or change their pages. Other enabled providers can still return results. Try an optional source under **Settings → Search providers** if a provider is consistently unavailable.
 - **The browser shortcut returns 405.** Enable **URL search** in PrismSearch and make sure the custom search URL ends with `/search?q=%s`.
-
-## Development checks
-
-```sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-```
-
-Tests use local fixtures and do not contact search providers.
-
-## Support the project
-
-If PrismSearch earns a spot in your browser, give the repo a ⭐. When reporting a search issue, include the provider, category, and error message. Leave out API keys and private queries.
 
 ### Star history
 
