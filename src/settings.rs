@@ -425,7 +425,7 @@ fn render(status: StatusCode, config: Option<&Config>, notice: Option<&str>) -> 
             html,
             r##"<form class="settings-form" action="/settings" method="post"><nav class="settings-nav" aria-label="Settings sections"><a href="#providers">Search providers</a><a href="#appearance">Appearance</a><a href="#behavior">Search behavior</a><a href="#network">Network / advanced</a></nav>{}
 <section id="appearance" class="settings-section"><h2>Appearance</h2><p>Choose the look of your search experience.</p><fieldset class="settings-group"><legend>Display</legend><div>
-<label>Theme <select name="theme"><option value="default"{}>System</option><option value="mango"{}>Mango</option></select></label>
+<label>Theme <select name="theme"><option value="default"{}>System</option></select></label>
 <label>Site icons <select name="favicon_mode"><option value="local"{}>Private initials</option><option value="duckduckgo"{}>DuckDuckGo favicons (shares site domains)</option></select></label>
 <label>Custom CSS file <input name="theme_css" value="{}" spellcheck="false"></label></div></fieldset></section>
 <section id="behavior" class="settings-section"><h2>Search behavior</h2><p>Control results and optional features.</p><fieldset class="settings-group"><legend>Results</legend><div>
@@ -442,7 +442,6 @@ fn render(status: StatusCode, config: Option<&Config>, notice: Option<&str>) -> 
 <div class="settings-actions"><button type="submit">Save settings</button><a href="/">Back to search</a></div></form>"##,
             provider_controls(config),
             selected(Theme::Default),
-            selected(Theme::Mango),
             selected_icon(FaviconMode::Local),
             selected_icon(FaviconMode::DuckDuckGo),
             escape(config.theme_css.as_deref().unwrap_or_default()),

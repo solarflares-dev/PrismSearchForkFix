@@ -18,7 +18,6 @@ use crate::providers::{DEFAULT_PROVIDERS, Provider};
 pub enum Theme {
     #[default]
     Default,
-    Mango,
 }
 
 #[derive(Deserialize, Serialize, Default, Clone, Copy, PartialEq, Eq)]
@@ -293,12 +292,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn examples_load_and_mango_is_opt_in() -> io::Result<()> {
+    fn default_example_loads() -> io::Result<()> {
         let normal = Config::parse(include_str!("../examples/default.toml"))?;
-        let mango = Config::parse(include_str!("../examples/mango.toml"))?;
-        assert!(normal.theme == Theme::Default && mango.theme == Theme::Mango);
-        assert_eq!(mango.sources, DEFAULT_PROVIDERS);
-        assert!(mango.i2p_proxy.is_none() && !mango.require_i2p);
+        assert!(normal.theme == Theme::Default);
+        assert_eq!(normal.sources, DEFAULT_PROVIDERS);
+        assert!(normal.i2p_proxy.is_none() && !normal.require_i2p);
         Ok(())
     }
 
