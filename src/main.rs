@@ -34,7 +34,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use config::{AiOverview, BrowserSearch, Config, FaviconMode, Theme, api_key_header};
+use config::{AiOverview, BrowserSearch, Config, FaviconMode, api_key_header};
 use providers::{Category, Provider};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -567,10 +567,6 @@ async fn stylesheet(State(server): State<Arc<Server>>) -> impl IntoResponse {
         include_str!("../assets/weather.css")
     )
     .to_owned();
-    if app.config.theme == Theme::Mango {
-        css.push('\n');
-        css.push_str(include_str!("../assets/mango.css"));
-    }
     css.push('\n');
     css.push_str(include_str!("../assets/settings.css"));
     css.push('\n');
