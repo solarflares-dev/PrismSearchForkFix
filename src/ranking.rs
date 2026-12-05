@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{ResultItem, words};
+use super::{ResultItem, positive_words, words};
 
 const MAX_TERMS: usize = 24;
 
@@ -21,7 +21,11 @@ fn add_field(
     }
     let normalization = 1.2 * 0.75_f64.mul_add(length / typical_length, 0.25);
     for (score, frequency) in scores.iter_mut().zip(occurrences).take(terms.len()) {
-        let frequency = f64::from(frequency);
+        let frequency = f64::from(if terms.len() == 1 {
+            frequency.min(1)
+        } else {
+            frequency
+        });
         *score += weight * frequency / (normalization + frequency);
     }
 }
@@ -66,41 +70,72 @@ fn query_identifiers<'a>(words: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
     identifiers
 }
 
+fn dotted_version(token: &str) -> Option<&str> {
+    let digits = token.strip_prefix(['v', 'V']).unwrap_or(token);
+    (digits.contains('.')
+        && digits
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())))
+    .then_some(digits)
+}
+
 fn exact_identifier_bonus(item: &ResultItem, identifiers: &[&str]) -> f64 {
+    if identifiers.is_empty() {
+        return 0.0;
+    }
     let fields = [item.hit.title.as_str(), &item.hit.snippet, item.key.path()];
-    let exact = identifiers
+    let score: f64 = identifiers
         .iter()
-        .filter(|identifier| {
+        .map(|identifier| {
+            let version = dotted_version(identifier);
             fields
                 .into_iter()
                 .flat_map(identifier_tokens)
-                .any(|token| token.eq_ignore_ascii_case(identifier))
+                .fold(0.0_f64, |best, token| {
+                    best.max(if token.eq_ignore_ascii_case(identifier) {
+                        0.30
+                    } else if version.is_some() && version == dotted_version(token) {
+                        0.20
+                    } else {
+                        0.0
+                    })
+                })
         })
-        .count();
-    let fraction = f64::from(u32::try_from(exact).unwrap_or(0))
-        / f64::from(u32::try_from(identifiers.len()).unwrap_or(0).max(1));
-    0.30 * fraction
+        .sum();
+    score / f64::from(u32::try_from(identifiers.len()).unwrap_or(1))
 }
 
-fn nearby_cues(tokens: &[String], terms: &HashMap<&str, usize>, idf: &[f64]) -> f64 {
-    let mut best: f64 = 0.0;
+fn nearby_cues(tokens: &[String], terms: &HashMap<&str, usize>, idf: &[f64], cluster: bool) -> f64 {
+    let mut pair: f64 = 0.0;
+    let mut triple: f64 = 0.0;
     for (position, token) in tokens.iter().enumerate() {
         let Some(&left) = terms.get(token.as_str()) else {
             continue;
         };
-        for (token, proximity) in tokens[position + 1..].iter().zip([1.0, 1.0, 0.8, 0.6, 0.4]) {
+        let nearby = &tokens[position + 1..(position + 6).min(tokens.len())];
+        for (offset, (token, proximity)) in nearby.iter().zip([1.0, 1.0, 0.8, 0.6, 0.4]).enumerate()
+        {
             if let Some(&right) = terms.get(token.as_str()).filter(|&&right| right != left) {
-                best = best.max(proximity * idf[left].min(idf[right]));
+                let rarity = idf[left].min(idf[right]);
+                pair = pair.max(proximity * rarity);
+                if cluster {
+                    for &third in nearby[offset + 1..]
+                        .iter()
+                        .filter_map(|token| terms.get(token.as_str()))
+                    {
+                        if third != left && third != right {
+                            triple = triple.max(rarity.min(idf[third]));
+                        }
+                    }
+                }
             }
         }
     }
-    best
+    0.45_f64.mul_add(pair, 0.15 * triple)
 }
 
 pub(super) fn rank(items: &mut [ResultItem], query: &str) {
-    let query_words = query
-        .split_whitespace()
-        .filter(|word| !word.starts_with('-') && !word.contains(':'));
+    let query_words = positive_words(query);
     let phrase: Vec<_> = query_words.clone().flat_map(words).take(32).collect();
     let navigation = match phrase.as_slice() {
         [term]
@@ -159,7 +194,7 @@ pub(super) fn rank(items: &mut [ResultItem], query: &str) {
                 title.first() == Some(term) && homepage_matches(&item.key, term)
             }) {
                 0.30
-            } else if phrase_match && title.len() == phrase.len() {
+            } else if title == phrase {
                 0.12
             } else if phrase_match {
                 0.08
@@ -188,8 +223,10 @@ pub(super) fn rank(items: &mut [ResultItem], query: &str) {
             .zip(idf)
             .map(|(score, idf)| score * idf)
             .sum();
-        let proximity = nearby_cues(&title, &terms, idf).max(nearby_cues(&snippet, &terms, idf));
-        item.relevance = (0.45 / normalization).mul_add(
+        let cluster = identifiers.is_empty() && terms.len() >= 3;
+        let proximity = nearby_cues(&title, &terms, idf, cluster)
+            .max(nearby_cues(&snippet, &terms, idf, cluster));
+        item.relevance = normalization.recip().mul_add(
             proximity,
             (0.4 / normalization)
                 .mul_add(lexical, bonus + exact_identifier_bonus(item, &identifiers)),

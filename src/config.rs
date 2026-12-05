@@ -39,6 +39,14 @@ pub enum BrowserSearch {
     Url,
 }
 
+#[derive(Deserialize, Serialize, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DictionaryMode {
+    #[default]
+    Off,
+    Free,
+}
+
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -58,6 +66,7 @@ pub struct Config {
     pub timeout_seconds: u64,
     pub concurrent_searches: usize,
     pub weather: bool,
+    pub dictionary: DictionaryMode,
     pub map_previews: bool,
     pub favicon_mode: FaviconMode,
     #[serde(skip)]
@@ -83,6 +92,7 @@ impl Default for Config {
             timeout_seconds: 7,
             concurrent_searches: 2,
             weather: false,
+            dictionary: DictionaryMode::Off,
             map_previews: false,
             favicon_mode: FaviconMode::Local,
             custom_css: String::new(),

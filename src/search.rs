@@ -155,7 +155,7 @@ async fn read_vertical_response(
     read_bounded_response(response, max_bytes).await
 }
 
-async fn read_bounded_response(
+pub async fn read_bounded_response(
     mut response: reqwest::Response,
     max_bytes: usize,
 ) -> Result<Vec<u8>, &'static str> {
@@ -275,10 +275,13 @@ fn merge(
     query: &str,
     category: Category,
 ) -> Results {
-    let terms = if category == Category::Web {
-        Vec::new()
+    let (terms, phrase) = if category == Category::Web {
+        (Vec::new(), Vec::new())
     } else {
-        query_terms(query)
+        (
+            query_terms(query),
+            positive_words(query).flat_map(words).take(32).collect(),
+        )
     };
     let mut items: Vec<ResultItem> = Vec::new();
     let mut indexes = HashMap::new();
@@ -308,7 +311,7 @@ fn merge(
             let relevance = if category == Category::Web {
                 0.0
             } else {
-                relevance(&terms, &hit)
+                relevance(&terms, &phrase, &hit)
             };
             let score = 1.0 / (20.0 + f64::from(rank));
             let index = indexes.entry(canonical.clone()).or_insert(items.len());
@@ -369,13 +372,15 @@ fn words(text: &str) -> impl Iterator<Item = String> {
         .map(str::to_lowercase)
 }
 
-fn query_terms(query: &str) -> Vec<String> {
-    let mut terms = Vec::new();
-    for term in query
+fn positive_words(query: &str) -> impl Iterator<Item = &str> + Clone {
+    query
         .split_whitespace()
         .filter(|word| !word.starts_with('-') && !word.contains(':'))
-        .flat_map(words)
-    {
+}
+
+fn query_terms(query: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    for term in positive_words(query).flat_map(words) {
         if !matches!(
             term.as_str(),
             "a" | "an" | "and" | "for" | "in" | "is" | "of" | "on" | "or" | "the" | "to" | "with"
@@ -390,7 +395,7 @@ fn query_terms(query: &str) -> Vec<String> {
     terms
 }
 
-fn relevance(terms: &[String], hit: &Hit) -> f64 {
+fn relevance(terms: &[String], phrase: &[String], hit: &Hit) -> f64 {
     if terms.is_empty() {
         return 0.0;
     }
@@ -406,12 +411,14 @@ fn relevance(terms: &[String], hit: &Hit) -> f64 {
             weight += 0.008;
         }
     }
-    let phrase = if terms.len() > 1 && title.windows(terms.len()).any(|words| words == terms) {
+    let bonus = if title == phrase
+        || (terms.len() > 1 && title.windows(terms.len()).any(|words| words == terms))
+    {
         0.018
     } else {
         0.0
     };
-    weight / count + phrase
+    weight / count + bonus
 }
 
 fn strip_tracking(url: &mut Url) {

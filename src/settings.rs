@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use crate::{
     Server, build_app,
-    config::{AiOverview, BrowserSearch, Config, FaviconMode},
+    config::{AiOverview, BrowserSearch, Config, DictionaryMode, FaviconMode},
     providers::ALL,
     same_site,
     view::escape,
@@ -82,6 +82,8 @@ pub struct SettingsForm {
     #[serde(default)]
     weather: bool,
     #[serde(default)]
+    dictionary: DictionaryMode,
+    #[serde(default)]
     map_previews: bool,
     #[serde(default)]
     favicon_mode: FaviconMode,
@@ -133,6 +135,7 @@ impl SettingsForm {
             timeout_seconds: self.timeout_seconds,
             concurrent_searches: self.concurrent_searches,
             weather: self.weather,
+            dictionary: self.dictionary,
             map_previews: self.map_previews,
             favicon_mode: self.favicon_mode,
             custom_css: String::new(),
@@ -371,6 +374,7 @@ fn render(status: StatusCode, config: Option<&Config>, notice: Option<&str>) -> 
 <label>URL search <select name="browser_search" aria-describedby="browser-search-note"><option value="post_only"{}>Off</option><option value="url"{}>On</option></select></label>
 <label>Result limit <input type="number" name="result_limit" min="1" max="40" required value="{}"></label>
 <label><input type="checkbox" name="weather" value="true"{}> Weather Rich Results (sends named places to Open-Meteo)</label>
+<label><input type="checkbox" name="dictionary" value="free"{}> Dictionary Rich Results (sends single words to Free Dictionary API, Direct only)</label>
 <label><input type="checkbox" name="map_previews" value="true"{}> Interactive map previews (Open-Meteo and OpenStreetMap, Direct only)</label></div><p id="browser-search-note">Uses <code>/search?q=%s</code> for Web searches here and in your browser address bar. URL searches may appear in browser history and proxy logs.</p></fieldset>{}</section>
 <section id="network" class="settings-section"><h2>Network / advanced</h2><p>Configure connectivity and provider limits.</p><fieldset class="settings-group"><legend>Network</legend><div>
 <label>Listen address <input name="bind" required value="{}" spellcheck="false"></label>
@@ -387,6 +391,7 @@ fn render(status: StatusCode, config: Option<&Config>, notice: Option<&str>) -> 
             if url_search { " selected" } else { "" },
             config.result_limit,
             checked(config.weather),
+            checked(config.dictionary == DictionaryMode::Free),
             checked(config.map_previews),
             overview_controls(config),
             config.bind,

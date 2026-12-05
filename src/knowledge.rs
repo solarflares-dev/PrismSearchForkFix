@@ -40,7 +40,7 @@ fn endpoint(title: &str) -> Option<Url> {
         ("titles", title),
         ("prop", "extracts|pageimages|pageprops"),
         ("piprop", "thumbnail|name"),
-        ("pithumbsize", "256"),
+        ("pithumbsize", "250"),
         ("pilicense", "free"),
         ("ppprop", "disambiguation"),
         ("exintro", "1"),
@@ -149,7 +149,10 @@ fn article<'a>(title: &str, body: &'a Value) -> Option<Article<'a>> {
 }
 
 fn lead_photo(page: &Value) -> Option<(Url, Url)> {
-    let thumbnail = Url::parse(page.pointer("/thumbnail/source")?.as_str()?).ok()?;
+    let mut thumbnail = Url::parse(page.pointer("/thumbnail/source")?.as_str()?).ok()?;
+    // PageImages adds campaign parameters even to thumbnails fetched by the server.
+    thumbnail.set_query(None);
+    thumbnail.set_fragment(None);
     let file = page.get("pageimage")?.as_str()?.trim();
     if file.is_empty() || file.contains(['#', '|', '/']) || file.chars().any(char::is_control) {
         return None;

@@ -13,6 +13,7 @@ const MAX_THUMBNAILS: usize = 40;
 const CONCURRENT_THUMBNAILS: usize = 12;
 const PREVIEW_BUDGET: Duration = Duration::from_secs(4);
 const MAX_BYTES: usize = 96 * 1024;
+const MAX_WIKIMEDIA_BYTES: usize = 256 * 1024;
 
 pub async fn attach(client: &Client, results: &mut [ResultItem]) {
     let mut pending = candidates(results.iter().map(|item| item.hit.preview.as_ref())).into_iter();
@@ -24,7 +25,7 @@ pub async fn attach(client: &Client, results: &mut [ResultItem]) {
                 break;
             };
             let client = client.clone();
-            tasks.spawn(async move { (index, download(&client, url).await) });
+            tasks.spawn(async move { (index, download(&client, url, MAX_BYTES).await) });
         }
         let Ok(Some(task)) = timeout_at(deadline, tasks.join_next()).await else {
             break;
@@ -78,7 +79,10 @@ pub fn allowed(url: &Url) -> bool {
 
 fn allowed_wikimedia(url: &Url) -> bool {
     url.scheme() == "https"
-        && url.host_str() == Some("upload.wikimedia.org")
+        && matches!(
+            url.host_str(),
+            Some("upload.wikimedia.org" | "thumb.wikimedia.org")
+        )
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
@@ -91,10 +95,10 @@ pub async fn wikimedia_thumbnail(client: &Client, url: Url) -> Option<String> {
     if !allowed_wikimedia(&url) {
         return None;
     }
-    download(client, url).await
+    download(client, url, MAX_WIKIMEDIA_BYTES).await
 }
 
-async fn download(client: &Client, url: Url) -> Option<String> {
+async fn download(client: &Client, url: Url, max_bytes: usize) -> Option<String> {
     let mut response = client
         .get(url)
         .timeout(Duration::from_secs(2))
@@ -105,13 +109,13 @@ async fn download(client: &Client, url: Url) -> Option<String> {
     if !response.status().is_success()
         || response
             .content_length()
-            .is_some_and(|length| length > MAX_BYTES as u64)
+            .is_some_and(|length| length > max_bytes as u64)
     {
         return None;
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.ok()? {
-        if chunk.len() > MAX_BYTES - bytes.len() {
+        if chunk.len() > max_bytes - bytes.len() {
             return None;
         }
         bytes.extend_from_slice(&chunk);

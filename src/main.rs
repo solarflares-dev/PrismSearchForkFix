@@ -1,5 +1,6 @@
 mod config;
 mod cooldown;
+mod dictionary;
 mod favicon;
 mod knowledge;
 mod official;
@@ -34,7 +35,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use config::{AiOverview, BrowserSearch, Config, FaviconMode, api_key_header};
+use config::{AiOverview, BrowserSearch, Config, DictionaryMode, FaviconMode, api_key_header};
 use providers::{Category, Provider};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -151,6 +152,9 @@ impl App {
                     && let Some(weather) = weather::render(client, query).await
                 {
                     return Some(weather);
+                }
+                if self.config.dictionary == DictionaryMode::Free && !i2p {
+                    return dictionary::render(client, query).await;
                 }
             }
             None

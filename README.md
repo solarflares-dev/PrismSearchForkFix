@@ -151,6 +151,7 @@ Copy [`examples/default.toml`](examples/default.toml) to `prism.toml` or pass yo
 | `i2p_proxy` | Unset | HTTP(S) proxy URL for the I2P route. |
 | `require_i2p` | `false` | Force all upstream requests through the configured proxy. |
 | `weather` | `false` | Enable weather Rich Results for named places using Open-Meteo. |
+| `dictionary` | `"off"` | Set `"free"` to enable definitions for single words using the Free Dictionary API, Direct only. |
 | `map_previews` | `false` | Enable interactive place previews using Open-Meteo and OpenStreetMap, Direct only. |
 
 ## Optional search sources
@@ -179,6 +180,7 @@ Search results load first. With JavaScript enabled, selecting **Request AI Overv
 | `timer 5 min` | A countdown you can set, start, pause, and reset without leaving the results. |
 | `color #89a1e2` | A color picker with editable hex and live RGB values. |
 | `weather in Oslo` | Current conditions, feels-like temperature, humidity, wind, and an interactive hourly temperature chart with a table. Enable weather in **Settings → Search behavior**. Open-Meteo receives the named place; PrismSearch doesn’t guess from your IP. |
+| `hello` | A definition from the Free Dictionary API. Enable **Dictionary Rich Results** in **Settings → Search behavior**. Only a single word is sent, on the first page of Direct Web searches. Multiword searches such as `hello world`, I2P, and API/MCP never contact the dictionary. |
 | `Ada Lovelace` | A compact article lead when the first result is an English Wikipedia article, with its lead image and a clear date range when available. |
 
 The calculator, converter, timer, and color picker run locally after the first results load. The regular search still sends the query to enabled sources. The Wikipedia card uses only the first result, and only if it is an English Wikipedia article. It asks Wikipedia for that specific article’s introduction regardless of which provider found it. A freely licensed lead thumbnail, if available, is downloaded through the server and kept only in memory for the response; the browser does not contact Wikimedia. The card does not run on I2P, MCP, or later pages. If there’s no match or the service is unavailable, regular results still appear.
