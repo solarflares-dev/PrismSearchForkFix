@@ -80,7 +80,7 @@ pub const ALL: [Provider; 6] = [
     Provider::Wikipedia,
 ];
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Hit {
     pub title: String,
     pub url: Url,

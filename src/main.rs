@@ -35,8 +35,8 @@ use axum::{
     routing::{get, post},
 };
 use config::{AiOverview, BrowserSearch, Config, FaviconMode, api_key_header};
-use providers::{Category, Hit, Provider};
-use reqwest::{Client, Url};
+use providers::{Category, Provider};
+use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use tokio::{
     net::TcpListener,
@@ -55,7 +55,7 @@ struct App {
     i2p: Option<Client>,
     searches: Semaphore,
     brave_key: Option<HeaderValue>,
-    overview: Option<overview::Generator>,
+    overview: Option<Arc<overview::Generator>>,
     cooldown: Mutex<cooldown::Cooldown>,
 }
 
@@ -82,21 +82,6 @@ struct AddressQuery {
 struct ApiQuery {
     q: String,
     page: Option<usize>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct OverviewQuery {
-    q: String,
-    sources: Vec<OverviewSource>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct OverviewSource {
-    title: String,
-    url: String,
-    snippet: String,
 }
 
 #[derive(Serialize)]
@@ -185,8 +170,9 @@ impl App {
             {
                 return Ok((results, Some(card)));
             }
-            if self.overview.is_some() && results.items.len() >= 2 {
-                return Ok((results, Some(overview::request_card(query))));
+            if let Some(generator) = &self.overview {
+                let overview = generator.request_card(query, &results.items);
+                return Ok((results, overview));
             }
         }
         Ok((results, widget))
@@ -318,7 +304,7 @@ fn build_app(config: Config) -> Result<App, reqwest::Error> {
         i2p,
         searches: Semaphore::new(config.concurrent_searches),
         brave_key,
-        overview,
+        overview: overview.map(Arc::new),
         cooldown: Mutex::new(cooldown::Cooldown::default()),
         config,
     })
@@ -335,10 +321,7 @@ fn application(config: Config, config_path: PathBuf) -> Result<Router, reqwest::
         .route("/", get(home))
         .route("/search", get(address_bar_search).post(run_search))
         .route("/api/search", post(api_search))
-        .route(
-            "/api/overview",
-            post(api_overview).layer(DefaultBodyLimit::max(16 * 1024)),
-        )
+        .route("/api/overview", post(api_overview))
         .route("/settings", get(settings::show).post(settings::save))
         .route("/rich.js", get(rich_script))
         .route("/overview.js", get(overview_script))
@@ -451,6 +434,44 @@ async fn render_search(app: &App, mut page: view::Page<'_>) -> Response {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OverviewRequest {
+    ticket: String,
+}
+
+async fn api_overview(
+    State(server): State<Arc<Server>>,
+    headers: HeaderMap,
+    payload: Result<Json<OverviewRequest>, JsonRejection>,
+) -> Response {
+    if !same_site(&headers)
+        || (!headers.contains_key(header::ORIGIN)
+            && headers
+                .get("sec-fetch-site")
+                .is_none_or(|site| site != "same-origin"))
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Ok(Json(payload)) = payload else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let app = Arc::clone(&*server.app.read().await);
+    if let Some(generator) = &app.overview
+        && let Some(body) = generator.stream(&payload.ticket).await
+    {
+        return (
+            [
+                (header::CONTENT_TYPE.as_str(), "application/x-ndjson"),
+                ("x-accel-buffering", "no"),
+            ],
+            body,
+        )
+            .into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
 async fn api_search(
     State(server): State<Arc<Server>>,
     headers: HeaderMap,
@@ -515,74 +536,6 @@ async fn api_search(
             .then_some("No enabled source returned a usable response."),
     };
     (status, Json(response)).into_response()
-}
-
-async fn api_overview(
-    State(server): State<Arc<Server>>,
-    headers: HeaderMap,
-    payload: Result<Json<OverviewQuery>, JsonRejection>,
-) -> Response {
-    if !same_site(&headers) {
-        return (
-            StatusCode::FORBIDDEN,
-            "Cross-origin requests are not accepted.",
-        )
-            .into_response();
-    }
-    let Ok(Json(payload)) = payload else {
-        return (
-            StatusCode::BAD_REQUEST,
-            "Expected JSON with a query and result excerpts.",
-        )
-            .into_response();
-    };
-    let app = Arc::clone(&*server.app.read().await);
-    let Some(generator) = &app.overview else {
-        return (StatusCode::NOT_FOUND, "AI Overview is off in Settings.").into_response();
-    };
-    let query = payload.q.trim();
-    if query.is_empty() || query.chars().count() > 300 || query.chars().any(char::is_control) {
-        return (
-            StatusCode::BAD_REQUEST,
-            "Enter a query between 1 and 300 characters.",
-        )
-            .into_response();
-    }
-    let hits: Vec<Hit> = payload
-        .sources
-        .iter()
-        .take(8)
-        .filter_map(|source| {
-            let title: String = source.title.trim().chars().take(120).collect();
-            let snippet: String = source.snippet.trim().chars().take(280).collect();
-            if title.is_empty() || snippet.is_empty() {
-                return None;
-            }
-            Some(Hit {
-                title,
-                url: Url::parse(source.url.trim()).ok()?,
-                snippet,
-                preview: None,
-            })
-        })
-        .collect();
-    if hits.len() < 2 {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Not enough result excerpts to generate an overview.",
-        )
-            .into_response();
-    }
-    generator.render(query, &hits).await.map_or_else(
-        || {
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "AI Overview is unavailable. Normal results are still available.",
-            )
-                .into_response()
-        },
-        |html| ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response(),
-    )
 }
 
 const fn search_status(results: &search::Results, source_count: usize) -> StatusCode {

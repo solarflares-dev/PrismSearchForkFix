@@ -200,19 +200,19 @@ ul.provider-notes { padding-inline-start: 2.25rem; }
 .ai-overview h2 { font-size: 1.15rem; color: var(--text); }
 .ai-overview ul { padding-inline-start: 1.25rem; }
 .ai-overview li + li { margin-top: .5rem; }
-.ai-overview .overview-request {
+.overview-request {
   min-height: 2.75rem;
-  padding: .4rem .85rem;
+  padding: .4rem .95rem;
   border: 1px solid transparent;
-  border-radius: max(4px, calc(var(--radius) - 4px));
+  border-radius: 999px;
   background: var(--accent);
   color: var(--accent-text);
   font-weight: 650;
 }
-.ai-overview .overview-request:hover:not(:disabled) { text-decoration: underline; }
-.ai-overview .overview-request:disabled { opacity: .6; cursor: not-allowed; }
-.ai-overview [role="status"] { margin-block: .5rem 0; }
-.ai-overview [role="status"]:empty { display: none; }
+.overview-request:hover:not(:disabled) { text-decoration: underline; }
+.overview-request:disabled { opacity: .6; cursor: not-allowed; }
+.ai-overview [data-overview-status]:not(:empty) { margin-block-start: .5rem; }
+.overview-draft { margin-block: .55rem 0; white-space: pre-wrap; }
 .map-card iframe { width: 100%; height: 23rem; min-height: 16rem; border: 1px solid var(--border); border-radius: var(--radius); }
 .rich-kicker, .knowledge-dates { margin: 0; color: var(--muted); font-size: .85rem; font-weight: 600; }
 .rich-value { margin: .35rem 0; font-size: 1.35rem; font-weight: 700; overflow-wrap: anywhere; }
@@ -235,6 +235,13 @@ ul.provider-notes { padding-inline-start: 2.25rem; }
 .result-grid .result:hover, .result-cards .result:hover,
 .result-grid .result:focus-within, .result-cards .result:focus-within { border-color: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
+  .overview-request, .overview-draft { animation: overview-arrive 420ms ease-out both; }
+  @keyframes overview-arrive {
+    0% { opacity: 0; transform: translateY(.5rem) scale(.97); }
+    65% { opacity: 1; transform: translateY(-.16rem) scale(1.025); }
+    85% { transform: translateY(.045rem) scale(.995); }
+    100% { opacity: 1; transform: none; }
+  }
   .search-bar { transition: border-color 150ms ease, box-shadow 150ms ease; }
   .settings-link, .category-tabs button { transition: background-color 150ms ease, color 150ms ease; }
   .result-grid .result, .result-cards .result, .pagination button { transition: border-color 150ms ease; }
