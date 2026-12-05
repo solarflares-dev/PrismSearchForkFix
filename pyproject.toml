@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prismsearch-mcp"
+version = "0.1.0"
+description = "Stdio MCP bridge for a local PrismSearch server"
+requires-python = ">=3.10"
+dependencies = ["httpx>=0.28,<1", "mcp>=1.20,<2"]
+
+[project.scripts]
+prismsearch-mcp = "prism_mcp:main"
+
+[tool.setuptools]
+package-dir = {"" = "examples"}
+py-modules = ["prism_mcp"]

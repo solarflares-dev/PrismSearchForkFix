@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "prismsearch": { "command": "prismsearch-mcp" }
+  }
+}

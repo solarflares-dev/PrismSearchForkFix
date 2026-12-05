@@ -1,0 +1,9 @@
+{
+  "name": "prismsearch",
+  "version": "0.1.0",
+  "description": "Search the web through a local PrismSearch instance.",
+  "author": { "name": "PrismSearch" },
+  "mcpServers": {
+    "prismsearch": { "command": "prismsearch-mcp" }
+  }
+}

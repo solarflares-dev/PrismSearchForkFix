@@ -1,0 +1,8 @@
+{
+  "name": "prismsearch",
+  "description": "Local PrismSearch integration for Claude Code.",
+  "owner": { "name": "PrismSearch" },
+  "plugins": [
+    { "name": "prismsearch", "source": "./integrations/claude" }
+  ]
+}

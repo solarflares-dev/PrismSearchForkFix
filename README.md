@@ -208,9 +208,44 @@ Keep it on loopback for personal use. To use it remotely, put it behind a truste
 
 The adapters read public HTML, not a guaranteed API. Markup changes, bot checks, or rate limits can cause a source to fail. PrismSearch shows per-source errors and keeps any results from the other sources. It does not bypass challenges or retry blocked requests.
 
-## Local MCP search
+## Use PrismSearch from coding assistants
 
-[`examples/prism_mcp.py`](examples/prism_mcp.py) provides the `web_search(query, limit)` stdio tool. Run it with a Python environment containing `mcp` and `httpx`. It sends `POST /api/search` with `{"q":"your search"}` (optionally include an integer `page`) to `127.0.0.1:8080`. The API uses the server's configured sources, result cap, and required I2P route. It does not expose a GET endpoint for queries.
+Claude Code, OpenCode, and Codex can all use PrismSearch's `web_search(query, limit)` MCP tool. Start the PrismSearch server first and install [uv](https://docs.astral.sh/uv/getting-started/installation/). From the root of your PrismSearch checkout:
+
+```sh
+uv tool install .
+```
+
+Make sure `prismsearch-mcp` is on the client's `PATH`. If uv reports that its tool directory is missing from `PATH`, run `uv tool update-shell`, then reopen your terminal and client.
+
+### Claude Code
+
+```sh
+claude plugin marketplace add "$PWD"
+claude plugin install prismsearch@prismsearch
+```
+
+Start a new Claude Code session and use `/mcp` to check the server.
+
+### OpenCode
+
+```sh
+opencode mcp add --global prismsearch -- prismsearch-mcp
+opencode mcp list
+```
+
+Omit `--global` to register it only in the current project. OpenCode 2.4.1 wrote and read this registration in testing, but did not list the server as connected. Runtime discovery in that version is unverified.
+
+### Codex
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add prismsearch@prismsearch
+```
+
+If your Codex CLI does not support plugins, use its direct registration instead: `codex mcp add prismsearch -- prismsearch-mcp`. Use either the plugin or direct registration, not both.
+
+Ask the client to **search with PrismSearch** to select the tool instead of its built-in web search. The bridge only connects to `127.0.0.1:8080` and does not need a model API key. If your PrismSearch uses another loopback port, set `PRISMSEARCH_PORT` in the environment before starting the client. Queries use the instance's configured search providers and respect required I2P.
 
 ## Troubleshooting
 

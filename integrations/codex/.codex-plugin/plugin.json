@@ -1,0 +1,6 @@
+{
+  "name": "prismsearch",
+  "version": "0.1.0",
+  "description": "Search the web through a local PrismSearch instance.",
+  "mcpServers": "./.mcp.json"
+}

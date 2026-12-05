@@ -5,5 +5,7 @@
 .env
 .env.*
 __pycache__/
+*.egg-info/
+/build/
 /tests/
 /local/
