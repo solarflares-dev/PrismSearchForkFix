@@ -35,8 +35,8 @@ use axum::{
     routing::{get, post},
 };
 use config::{AiOverview, BrowserSearch, Config, FaviconMode, api_key_header};
-use providers::{Category, Provider};
-use reqwest::Client;
+use providers::{Category, Hit, Provider};
+use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use tokio::{
     net::TcpListener,
@@ -82,6 +82,21 @@ struct AddressQuery {
 struct ApiQuery {
     q: String,
     page: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OverviewQuery {
+    q: String,
+    sources: Vec<OverviewSource>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OverviewSource {
+    title: String,
+    url: String,
+    snippet: String,
 }
 
 #[derive(Serialize)]
@@ -170,9 +185,8 @@ impl App {
             {
                 return Ok((results, Some(card)));
             }
-            if let Some(generator) = &self.overview {
-                let overview = generator.render(query, &results.items).await;
-                return Ok((results, overview));
+            if self.overview.is_some() && results.items.len() >= 2 {
+                return Ok((results, Some(overview::request_card(query))));
             }
         }
         Ok((results, widget))
@@ -321,8 +335,13 @@ fn application(config: Config, config_path: PathBuf) -> Result<Router, reqwest::
         .route("/", get(home))
         .route("/search", get(address_bar_search).post(run_search))
         .route("/api/search", post(api_search))
+        .route(
+            "/api/overview",
+            post(api_overview).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
         .route("/settings", get(settings::show).post(settings::save))
         .route("/rich.js", get(rich_script))
+        .route("/overview.js", get(overview_script))
         .route("/scroll.js", get(scroll_script))
         .route("/style.css", get(stylesheet))
         .route("/prism.svg", get(logo))
@@ -498,6 +517,74 @@ async fn api_search(
     (status, Json(response)).into_response()
 }
 
+async fn api_overview(
+    State(server): State<Arc<Server>>,
+    headers: HeaderMap,
+    payload: Result<Json<OverviewQuery>, JsonRejection>,
+) -> Response {
+    if !same_site(&headers) {
+        return (
+            StatusCode::FORBIDDEN,
+            "Cross-origin requests are not accepted.",
+        )
+            .into_response();
+    }
+    let Ok(Json(payload)) = payload else {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Expected JSON with a query and result excerpts.",
+        )
+            .into_response();
+    };
+    let app = Arc::clone(&*server.app.read().await);
+    let Some(generator) = &app.overview else {
+        return (StatusCode::NOT_FOUND, "AI Overview is off in Settings.").into_response();
+    };
+    let query = payload.q.trim();
+    if query.is_empty() || query.chars().count() > 300 || query.chars().any(char::is_control) {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Enter a query between 1 and 300 characters.",
+        )
+            .into_response();
+    }
+    let hits: Vec<Hit> = payload
+        .sources
+        .iter()
+        .take(8)
+        .filter_map(|source| {
+            let title: String = source.title.trim().chars().take(120).collect();
+            let snippet: String = source.snippet.trim().chars().take(280).collect();
+            if title.is_empty() || snippet.is_empty() {
+                return None;
+            }
+            Some(Hit {
+                title,
+                url: Url::parse(source.url.trim()).ok()?,
+                snippet,
+                preview: None,
+            })
+        })
+        .collect();
+    if hits.len() < 2 {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Not enough result excerpts to generate an overview.",
+        )
+            .into_response();
+    }
+    generator.render(query, &hits).await.map_or_else(
+        || {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "AI Overview is unavailable. Normal results are still available.",
+            )
+                .into_response()
+        },
+        |html| ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response(),
+    )
+}
+
 const fn search_status(results: &search::Results, source_count: usize) -> StatusCode {
     if source_count != 0 && results.failed.len() == source_count {
         StatusCode::BAD_GATEWAY
@@ -564,6 +651,13 @@ async fn rich_script() -> impl IntoResponse {
             "\n",
             include_str!("../assets/weather.js")
         ),
+    )
+}
+
+async fn overview_script() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("../assets/overview.js"),
     )
 }
 

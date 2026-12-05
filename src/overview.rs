@@ -12,12 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
-use crate::{
-    favicon::public_host,
-    providers::Hit,
-    search::{ResultItem, read_response},
-    view::escape,
-};
+use crate::{favicon::public_host, providers::Hit, search::read_response, view::escape};
 
 const ENDPOINT: &str = "https://api.groq.com/openai/v1/chat/completions";
 const MODEL: &str = "openai/gpt-oss-20b";
@@ -45,8 +40,8 @@ impl Generator {
         }
     }
 
-    pub async fn render(&self, query: &str, items: &[ResultItem]) -> Option<String> {
-        let sources = select_sources(items);
+    pub async fn render(&self, query: &str, hits: &[Hit]) -> Option<String> {
+        let sources = select_sources(hits);
         let points = self.generate(query, &sources).await?;
         Some(render_points(&points, &sources))
     }
@@ -102,16 +97,15 @@ impl Generator {
     }
 }
 
-fn select_sources(items: &[ResultItem]) -> Vec<&Hit> {
+fn select_sources(hits: &[Hit]) -> Vec<&Hit> {
     let mut hosts = Vec::new();
-    items
-        .iter()
-        .filter(|item| {
+    hits.iter()
+        .filter(|hit| {
             // Local index excerpts must not be sent to the model, even for duplicate hits.
-            if item.hit.snippet.trim().is_empty() {
+            if hit.snippet.trim().is_empty() {
                 return false;
             }
-            let Some(host) = public_host(&item.hit.url) else {
+            let Some(host) = public_host(&hit.url) else {
                 return false;
             };
             let host = host.trim_start_matches("www.").to_owned();
@@ -122,8 +116,14 @@ fn select_sources(items: &[ResultItem]) -> Vec<&Hit> {
             true
         })
         .take(MAX_SOURCES)
-        .map(|item| &item.hit)
         .collect()
+}
+
+pub fn request_card(query: &str) -> String {
+    format!(
+        r#"<aside class="rich-card ai-overview" data-ai-overview data-overview-query="{}" aria-labelledby="overview-title"><h2 class="rich-kicker" id="overview-title">AI Overview</h2><p>Generate a short summary from the top result excerpts. Nothing is sent to the model until you request it.</p><button type="button" class="overview-request" data-overview-request>Request AI Overview</button><p class="rich-kicker" role="status" data-overview-status></p></aside>"#,
+        escape(query)
+    )
 }
 
 fn request(target: &Target, query: &str, sources: &[&Hit]) -> Value {

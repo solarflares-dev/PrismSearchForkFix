@@ -46,7 +46,7 @@ impl<'a> Page<'a> {
         let mut html = String::from(
             r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PrismSearch</title><link rel="icon" href="/prism.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><script src="/rich.js" defer></script><script src="/scroll.js" defer></script></head>
+<title>PrismSearch</title><link rel="icon" href="/prism.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><script src="/rich.js" defer></script><script src="/scroll.js" defer></script><script src="/overview.js" defer></script></head>
 <body><header class="site-header"><a class="wordmark" href="/"><img src="/prism.svg" width="24" height="24" alt=""><span>PrismSearch</span></a>"#,
         );
         let layout = if is_home { "home" } else { "results-page" };

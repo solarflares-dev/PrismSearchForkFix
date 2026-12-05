@@ -309,7 +309,7 @@ fn overview_controls(config: &Config) -> String {
         }
     };
     let mut html = format!(
-        r#"<fieldset class="settings-group"><legend>AI Overview</legend><div><label>Overview provider <select name="ai_overview"><option value="off"{}>Off</option><option value="groq"{}>Groq (use a free-plan key)</option><option value="local"{}>Local (OpenAI-compatible)</option></select></label></div><p>Groq receives the query and selected public excerpts. Local sends them to your model server on this machine. Neither mode runs on I2P searches.</p></fieldset>"#,
+        r#"<fieldset class="settings-group"><legend>AI Overview</legend><div><label>Overview provider <select name="ai_overview"><option value="off"{}>Off</option><option value="groq"{}>Groq (use a free-plan key)</option><option value="local"{}>Local (OpenAI-compatible)</option></select></label></div><p>Groq receives the query and selected public excerpts when you select Request AI Overview. Local sends them to your model server on this machine. Neither mode runs on I2P searches.</p></fieldset>"#,
         selected(AiOverview::Off),
         selected(AiOverview::Groq),
         selected(AiOverview::Local)
