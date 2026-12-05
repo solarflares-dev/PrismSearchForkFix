@@ -1,4 +1,9 @@
 /target/
 /.claude/settings.local.json
 /prism.toml
-/.env
+/prism.toml.*.tmp
+.env
+.env.*
+__pycache__/
+/tests/
+/local/

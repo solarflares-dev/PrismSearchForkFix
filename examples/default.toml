@@ -1,6 +1,5 @@
 bind = "127.0.0.1:8080"
 sources = ["duckduckgo", "bing", "startpage", "yahoo"]
-theme = "default"
 result_limit = 24
 timeout_seconds = 7
 concurrent_searches = 2

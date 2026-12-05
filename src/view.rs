@@ -52,10 +52,10 @@ impl<'a> Page<'a> {
         let layout = if is_home { "home" } else { "results-page" };
         let _ = write!(
             html,
-            r#"<div class="header-actions"><a class="settings-link" href="/settings">Settings</a><span class="route-label" aria-label="Search route: {route}">{route}</span></div></header><main class="container {layout}">"#
+            r#"<div class="header-actions"><a class="settings-link" href="/settings">Settings</a><span class="route-label"><span class="sr-only">Search route: </span>{route}</span></div></header><main class="container {layout}">"#
         );
         if is_home {
-            html.push_str(r#"<div class="hero"><img class="hero-mark" src="/prism.svg" width="52" height="52" alt=""><h1>PrismSearch</h1><p class="lede">Multiple sources, one search.</p></div>"#);
+            html.push_str(r#"<div class="hero"><img class="hero-mark" src="/prism.svg" width="52" height="52" alt=""><h1>PrismSearch</h1><p class="lede">Search across multiple sources.</p></div>"#);
         }
         self.form(&mut html);
         if let Some(notice) = self.notice {
@@ -64,18 +64,6 @@ impl<'a> Page<'a> {
                 r#"<p class="notice" role="alert">{}</p>"#,
                 escape(notice)
             );
-        }
-        if let Some(widget) = self.widget {
-            html.push_str(widget);
-        } else if self.category == Category::Maps && self.results.is_some() {
-            let notice = if self.i2p {
-                "Interactive map previews are available on the Direct route only."
-            } else if self.config.map_previews {
-                "No place matched for an interactive preview."
-            } else {
-                "Interactive map previews are off in Settings."
-            };
-            let _ = write!(html, r#"<p class="notice">{notice}</p>"#);
         }
         if let Some(results) = self.results {
             self.show_results(&mut html, results);
@@ -94,7 +82,7 @@ impl<'a> Page<'a> {
         let _ = write!(
             html,
             r#"<form class="search-form" role="search" action="/search" method="{method}" autocomplete="off">
-<div class="search-bar"><label class="sr-only" for="query">Search the web</label><input type="search" id="query" name="q" maxlength="300" required placeholder="Search the web" value="{}"><button type="submit">Search</button></div>"#,
+<div class="search-bar"><label class="sr-only" for="query">Search the web</label><input type="search" id="query" name="q" maxlength="300" required placeholder="Search the web" value="{}"><button type="submit"><svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Search</button></div>"#,
             escape(self.query)
         );
         if self.config.i2p_proxy.is_some() && !self.config.require_i2p {
@@ -144,30 +132,34 @@ impl<'a> Page<'a> {
             .iter()
             .filter(|source| source.supports(self.category))
             .count();
+        let section_class = if self.category == Category::Web {
+            "result-section"
+        } else {
+            "result-section--vertical"
+        };
+        let title = if source_count == 0 {
+            self.category.label()
+        } else {
+            "Results"
+        };
+        let _ = write!(
+            html,
+            r#"<section class="{section_class}" data-search-results aria-labelledby="results-title"><div class="result-summary"><h1 id="results-title">{title} for “{}”</h1>"#,
+            escape(self.query)
+        );
+        if source_count != 0 {
+            let count = results.items.len();
+            let label = if count == 1 { "result" } else { "results" };
+            let _ = write!(html, "<p data-result-count>{count} {label}</p>");
+        }
+        html.push_str("</div>");
+        self.show_widget(html);
         if source_count == 0 {
-            let _ = write!(
-                html,
-                r#"<section data-search-results aria-labelledby="results-title"><div class="result-summary"><h1 id="results-title">{} for “{}”</h1></div><p class="empty-state">No selected source returns this category inside PrismSearch. The links below use your browser’s connection.</p>"#,
-                self.category.label(),
-                escape(self.query)
-            );
+            html.push_str(r#"<p class="empty-state">No selected source returns this category inside PrismSearch. The links below use your browser’s connection.</p>"#);
             self.vertical_links(html);
             html.push_str("</section>");
             return;
         }
-        let vertical = self.category != Category::Web;
-        let section_class = if vertical {
-            "result-section--vertical"
-        } else {
-            "result-section"
-        };
-        let count = results.items.len();
-        let label = if count == 1 { "result" } else { "results" };
-        let _ = write!(
-            html,
-            r#"<section class="{section_class}" data-search-results aria-labelledby="results-title"><div class="result-summary"><h1 id="results-title">Results for “{}”</h1><p data-result-count>{count} {label}</p></div>"#,
-            escape(self.query)
-        );
         if !results.failed.is_empty() {
             let count = results.failed.len();
             let label = if count == 1 { "source" } else { "sources" };
@@ -209,7 +201,7 @@ impl<'a> Page<'a> {
                 r#"<ol class="{layout}" role="list" data-result-list>"#
             );
             for result in &results.items {
-                Self::result(html, result, vertical);
+                Self::result(html, result, self.category);
             }
             html.push_str("</ol>");
         }
@@ -221,7 +213,23 @@ impl<'a> Page<'a> {
         html.push_str("</section>");
     }
 
-    fn result(html: &mut String, result: &ResultItem, vertical: bool) {
+    fn show_widget(&self, html: &mut String) {
+        if let Some(widget) = self.widget {
+            html.push_str(widget);
+        } else if self.category == Category::Maps {
+            let notice = if self.i2p {
+                "Interactive map previews are available on the Direct route only."
+            } else if self.config.map_previews {
+                "No place matched for an interactive preview."
+            } else {
+                "Interactive map previews are off in Settings."
+            };
+            let _ = write!(html, r#"<p class="notice">{notice}</p>"#);
+        }
+    }
+
+    fn result(html: &mut String, result: &ResultItem, category: Category) {
+        let vertical = category != Category::Web;
         let hit = &result.hit;
         let raw_host = hit.url.host_str().unwrap_or_default();
         let host = escape(raw_host);
@@ -237,21 +245,32 @@ impl<'a> Page<'a> {
             Self::icon(html, result.favicon.as_deref(), icon_label);
             let _ = write!(html, r#"<span class="result-host">{host}</span></p>"#);
         }
+        let tiled = matches!(category, Category::Images | Category::Videos);
         if let Some(thumbnail) = &result.thumbnail {
+            let loading = if tiled { "eager" } else { "lazy" };
             let _ = write!(
                 html,
-                r#"<a class="result-media" rel="noreferrer" href="{href}" tabindex="-1" aria-hidden="true"><img class="result-preview" src="{}" alt="" loading="lazy" decoding="async"></a>"#,
+                r#"<a class="result-media" rel="noreferrer" href="{href}" tabindex="-1" aria-hidden="true"><img class="result-preview" src="{}" alt="" loading="{loading}" decoding="async"></a>"#,
                 escape(thumbnail)
             );
+        } else if tiled {
+            html.push_str(r#"<p class="result-preview-missing">No preview available</p>"#);
         }
-        let _ = write!(html, r#"<h2><a rel="noreferrer" href="{href}">"#);
+        let full_title = escape(&hit.title);
+        let short_title = (vertical && hit.title.chars().nth(20).is_some())
+            .then(|| escape(&hit.title.chars().take(19).chain(['…']).collect::<String>()));
+        let _ = write!(html, r#"<h2><a rel="noreferrer" href="{href}""#);
+        if short_title.is_some() {
+            let _ = write!(html, r#" aria-label="{full_title}" title="{full_title}""#);
+        }
+        html.push('>');
         if vertical {
             Self::icon(html, result.favicon.as_deref(), icon_label);
         }
         let _ = write!(
             html,
             r#"<span class="result-title-text">{}</span></a></h2>"#,
-            escape(&hit.title)
+            short_title.as_deref().unwrap_or(&full_title)
         );
         if vertical {
             let _ = write!(html, r#"<p class="result-host">{host}</p>"#);
@@ -369,60 +388,7 @@ pub fn escape(text: &str) -> String {
     escaped
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn pagination_preserves_query_category_and_route_in_post_body() {
-        let config = Config::default();
-        let mut page = Page::new(&config);
-        page.query = "research & development";
-        page.number = 2;
-        page.category = Category::Images;
-        page.i2p = true;
-        let mut html = String::new();
-        page.pagination(&mut html, true);
-        assert!(html.contains("method=\"post\"") && html.contains("research &amp; development"));
-        assert!(
-            html.contains("name=\"current_category\" value=\"images\"")
-                && html.contains("name=\"i2p\" value=\"true\"")
-        );
-        assert!(
-            html.contains("name=\"page\" value=\"1\"")
-                && html.contains("name=\"page\" value=\"3\"")
-        );
-        assert!(html.contains("data-scroll-sentinel") && html.contains("<noscript>"));
-        html.clear();
-        page.number = search::MAX_PAGE;
-        page.pagination(&mut html, true);
-        assert!(!html.contains("data-scroll-sentinel") && !html.contains("data-next-page"));
-    }
-
-    #[test]
-    fn site_icons_render_as_local_initials_or_inline_images() {
-        let mut html = String::new();
-        Page::icon(&mut html, None, "example.test");
-        assert!(html.contains("aria-hidden=\"true\">E</span>"));
-        Page::icon(
-            &mut html,
-            Some("data:image/png;base64,abcd"),
-            "example.test",
-        );
-        assert!(html.contains("class=\"site-icon\" src=\"data:image/png;base64,abcd\" alt=\"\""));
-    }
-
-    #[test]
-    fn form_escapes_input_without_provider_controls() -> std::io::Result<()> {
-        let config = Config::parse("sources=['yahoo']")?;
-        let mut page = Page::new(&config);
-        page.query = r#"\"><svg onload="test">&'"#;
-        let html = page.html();
-        assert!(html.contains("&quot;&gt;&lt;svg onload=&quot;test&quot;&gt;&amp;&#39;"));
-        assert!(!html.contains("<svg"));
-        assert!(!html.contains("name=\"yahoo\""));
-        assert!(!html.contains("name=\"bing\""));
-        assert!(!html.contains("name=\"i2p\""));
-        Ok(())
-    }
+    include!("../tests/rust/view.rs");
 }

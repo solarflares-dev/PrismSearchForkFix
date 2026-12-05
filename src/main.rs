@@ -55,9 +55,6 @@ struct App {
     i2p: Option<Client>,
     searches: Semaphore,
     brave_key: Option<HeaderValue>,
-    marginalia_key: Option<HeaderValue>,
-    dictionary_key: Option<HeaderValue>,
-    loopback: Option<Client>,
     overview: Option<overview::Generator>,
     cooldown: Mutex<cooldown::Cooldown>,
 }
@@ -155,15 +152,6 @@ impl App {
                 {
                     return Some(weather);
                 }
-                if !i2p {
-                    return knowledge::render(
-                        client,
-                        query,
-                        self.config.sources.contains(&Provider::Wikipedia),
-                        self.dictionary_key.as_ref(),
-                    )
-                    .await;
-                }
             }
             None
         };
@@ -176,17 +164,18 @@ impl App {
         };
         let (results, widget) =
             tokio::join!(self.results(client, search, i2p, browser_view), widget);
-        let overview =
-            if browser_view && page == 1 && category == Category::Web && !i2p && widget.is_none() {
-                if let Some(generator) = &self.overview {
-                    generator.render(query, &results.items).await
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-        Ok((results, widget.or(overview)))
+        if browser_view && page == 1 && category == Category::Web && !i2p && widget.is_none() {
+            if let Some(top) = results.items.first()
+                && let Some(card) = knowledge::render(client, &top.hit).await
+            {
+                return Ok((results, Some(card)));
+            }
+            if let Some(generator) = &self.overview {
+                let overview = generator.render(query, &results.items).await;
+                return Ok((results, overview));
+            }
+        }
+        Ok((results, widget))
     }
 
     async fn results(
@@ -209,12 +198,6 @@ impl App {
         let backends = search::Backends {
             client,
             brave_key: self.brave_key.as_ref(),
-            marginalia_key: self.marginalia_key.as_ref(),
-            local_yacy: self
-                .loopback
-                .as_ref()
-                .filter(|_| !i2p)
-                .map(|client| (client, self.config.yacy_port)),
         };
         let mut results = search::run(&backends, &active, search).await;
         if !results.failed.is_empty() {
@@ -292,13 +275,7 @@ fn build_app(config: Config) -> Result<App, reqwest::Error> {
         config.brave_search_api_key.as_deref(),
         "BRAVE_SEARCH_API_KEY",
     );
-    let marginalia_key = key(config.marginalia_api_key.as_deref(), "MARGINALIA_API_KEY");
-    let dictionary_key = key(
-        config.merriam_webster_api_key.as_deref(),
-        "MERRIAM_WEBSTER_API_KEY",
-    );
-    let loopback = (config.sources.contains(&Provider::YaCy)
-        || config.ai_overview == AiOverview::Local)
+    let loopback = (config.ai_overview == AiOverview::Local)
         .then(|| client().https_only(false).build())
         .transpose()?;
     let direct = client().build()?;
@@ -327,9 +304,6 @@ fn build_app(config: Config) -> Result<App, reqwest::Error> {
         i2p,
         searches: Semaphore::new(config.concurrent_searches),
         brave_key,
-        marginalia_key,
-        dictionary_key,
-        loopback,
         overview,
         cooldown: Mutex::new(cooldown::Cooldown::default()),
         config,
@@ -564,12 +538,12 @@ async fn stylesheet(State(server): State<Arc<Server>>) -> impl IntoResponse {
         "\n",
         include_str!("../assets/rich.css"),
         "\n",
-        include_str!("../assets/weather.css")
+        include_str!("../assets/weather.css"),
+        "\n",
+        include_str!("../assets/settings.css"),
+        "\n"
     )
     .to_owned();
-    css.push('\n');
-    css.push_str(include_str!("../assets/settings.css"));
-    css.push('\n');
     css.push_str(&app.config.custom_css);
     drop(app);
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], css)
@@ -618,4 +592,9 @@ async fn private_headers(req: axum::extract::Request, next: Next) -> Response {
         "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' data:; frame-src https://www.openstreetmap.org; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     ));
     response
+}
+
+#[cfg(all(test, prism_local_tests))]
+mod tests {
+    include!("../tests/rust/web.rs");
 }

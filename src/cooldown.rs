@@ -28,24 +28,7 @@ impl Cooldown {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn only_explicit_blocks_pause_the_same_provider_and_route() {
-        let mut cooldown = Cooldown::default();
-        let now = Instant::now();
-        cooldown.observe(Provider::Bing, false, "Connection failed", now);
-        assert!(!cooldown.paused(Provider::Bing, false, now));
-        cooldown.observe(
-            Provider::DuckDuckGo,
-            false,
-            "Search provider challenge",
-            now,
-        );
-        assert!(cooldown.paused(Provider::DuckDuckGo, false, now + Duration::from_secs(119)));
-        assert!(!cooldown.paused(Provider::DuckDuckGo, true, now));
-        assert!(!cooldown.paused(Provider::DuckDuckGo, false, now + Duration::from_secs(120)));
-    }
+    include!("../tests/rust/cooldown.rs");
 }

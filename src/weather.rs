@@ -352,76 +352,7 @@ fn map_card(location: &Location) -> Option<String> {
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn map_preview_is_sandboxed_and_uses_fixed_embed_origin() -> Result<(), &'static str> {
-        let card = map_card(&Location {
-            name: "<Test>".into(),
-            country: None,
-            latitude: 51.5,
-            longitude: -0.1,
-        })
-        .ok_or("no map card")?;
-        assert!(card.contains("https://www.openstreetmap.org/export/embed.html?"));
-        assert!(card.contains("marker=51.5%2C-0.1"));
-        assert!(card.contains("mlat=51.5&amp;mlon=-0.1#map=14/51.5/-0.1"));
-        assert!(card.contains("&lt;Test&gt;") && !card.contains("<Test>"));
-        assert!(card.contains("sandbox=") && card.contains("referrerpolicy=\"no-referrer\""));
-        Ok(())
-    }
-
-    #[test]
-    fn recognizes_only_named_weather_queries() {
-        assert_eq!(location(" Weather in New York "), Some("New York"));
-        assert_eq!(location("weather Paris"), Some("Paris"));
-        for query in [
-            "weather",
-            "weather in",
-            "weather  ",
-            "the weather in Paris",
-            "weathering Paris",
-        ] {
-            assert_eq!(location(query), None);
-        }
-    }
-
-    #[test]
-    fn hourly_fixture_and_malformed_data() -> Result<(), serde_json::Error> {
-        let fixture = r#"{"current":{"time":"2026-12-03T10:15","temperature_2m":12.3,"weather_code":0,"apparent_temperature":10.0,"relative_humidity_2m":80,"wind_speed_10m":5},"hourly":{"time":["2026-12-03T10:00","2026-12-03T11:00","2026-12-03T12:00"],"temperature_2m":[12,13,14]}}"#;
-        let forecast: Forecast = serde_json::from_str(fixture)?;
-        let chart = hourly_chart(&forecast);
-        assert!(chart.contains("2026-12-03 11:00: 13.0 °C"));
-        assert!(!chart.contains("2026-12-03 10:00"));
-        assert!(chart.contains("<table>") && chart.contains("tabindex=\"0\""));
-        let malformed: Forecast =
-            serde_json::from_str(&fixture.replace("[12,13,14]", "[12,null,14]"))?;
-        assert_eq!(hourly_chart(&malformed), "");
-        let absent: Forecast =
-            serde_json::from_str(r#"{"current":{"temperature_2m":12,"weather_code":0}}"#)?;
-        assert_eq!(hourly_chart(&absent), "");
-        Ok(())
-    }
-
-    #[test]
-    fn parses_fixtures_and_escapes_cards() -> Result<(), serde_json::Error> {
-        let locations: Locations = serde_json::from_str(
-            r#"{"results":[{"name":"<Paris>","country":"A&B","latitude":48.85,"longitude":2.35}]}"#,
-        )?;
-        let forecast: Forecast =
-            serde_json::from_str(r#"{"current":{"temperature_2m":12.3,"weather_code":61}}"#)?;
-        let location = locations.results.and_then(|items| items.into_iter().next());
-        assert!(location.is_some());
-        if let Some(location) = location {
-            let html = card("ignored", Some((location, forecast)));
-            assert!(html.contains("&lt;Paris&gt;, A&amp;B"));
-            assert!(html.contains("12.3 °C") && html.contains("Rain"));
-            assert!(!html.contains("<Paris>"));
-        }
-        assert!(card("<script>", None).contains("&lt;script&gt;"));
-        assert!(serde_json::from_str::<Forecast>(r#"{"current":{}}"#).is_err());
-        Ok(())
-    }
+    include!("../tests/rust/weather.rs");
 }

@@ -1,24 +1,30 @@
-.settings-page { max-width: 56rem; padding-top: 1.5rem; }
-.settings-page h1 { margin: 0 0 1.5rem; font-size: 2rem; }
-.settings-page .settings-form { gap: 0; }
-.settings-page .settings-nav { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border); }
-.settings-page .settings-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 600; text-decoration: none; }
-.settings-page .settings-nav a:hover { text-decoration: underline; }
-.settings-page .settings-section { padding: 1.75rem 0; border-bottom: 1px solid var(--border); scroll-margin-top: 1rem; }
-.settings-page .settings-section h2 { margin: 0; font-size: 1.3rem; letter-spacing: -.02em; }
-.settings-page .settings-section p { margin: .4rem 0 1rem; color: var(--muted); }
-.settings-page .settings-section code { overflow-wrap: anywhere; }
-.settings-page .settings-group { padding: 1rem; border-radius: var(--radius); }
-.settings-page .settings-group + .settings-group { margin-top: 1rem; }
-.settings-page .settings-group p { margin-bottom: 0; }
-.settings-page .settings-group > div { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
-.settings-page .settings-group label select, .settings-page .settings-group input:not([type="checkbox"]) { width: 100%; min-width: 0; }
-.settings-page .settings-group label:has(input[type="checkbox"]) { align-items: flex-start; }
-.settings-page .settings-group input[type="checkbox"] { margin-top: .2rem; }
-.settings-page .settings-actions { position: sticky; bottom: 0; padding-block: .75rem; border-top: 1px solid var(--border); background: var(--background); }
-.settings-page .settings-actions a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.settings-page { max-width: var(--content-width); padding-top: 1.5rem; }
+.settings-page h1 { margin: 0 0 1rem; font-size: clamp(1.75rem, 5vw, 2.25rem); letter-spacing: -.04em; }
+.settings-nav { display: flex; flex-wrap: wrap; gap: .25rem .5rem; padding-bottom: .85rem; border-bottom: 1px solid var(--border); }
+.settings-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .25rem .65rem; border-radius: var(--radius); color: var(--text); font-size: .875rem; font-weight: 600; text-decoration: none; }
+.settings-nav a:hover { background: var(--surface-soft); text-decoration: underline; }
+.settings-section { padding-block: 1.35rem; border-bottom: 1px solid var(--border); scroll-margin-top: 1rem; }
+.settings-section h2 { margin: 0; font-size: 1.25rem; letter-spacing: -.025em; }
+.settings-section:target h2 { color: var(--accent); }
+.settings-section p { margin: .35rem 0 .9rem; color: var(--muted); font-size: .9rem; }
+.settings-section code { overflow-wrap: anywhere; }
+.settings-group { min-width: 0; margin: 0; padding: .8rem 1rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.settings-group legend { padding-inline: .4rem; font-weight: 650; }
+.settings-group + .settings-group { margin-top: .85rem; }
+.settings-group p { margin-bottom: 0; }
+.settings-group > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .65rem 1rem; }
+.settings-group label { min-width: 0; font-size: .925rem; }
+.settings-group label:has(select, input:not([type="checkbox"])) { display: grid; gap: .3rem; }
+.settings-group select, .settings-group input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+.settings-group label:has(input[type="checkbox"]) { display: inline-flex; align-items: flex-start; gap: .5rem; min-height: 2.75rem; }
+.settings-group input[type="checkbox"] { margin: .2rem 0 0; }
+.settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1rem; padding-block: .75rem; background: var(--background); }
+.settings-actions a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+@media (min-width: 481px) {
+  html:has(.settings-page) { scroll-padding-bottom: 5rem; }
+  .settings-actions { position: sticky; bottom: 0; border-top: 1px solid var(--border); }
+}
 @media (max-width: 480px) {
-  .settings-page .settings-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 .75rem; }
-  .settings-page .settings-group > div { grid-template-columns: minmax(0, 1fr); }
-  .settings-page .settings-actions button { width: 100%; }
+  .settings-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-actions button { width: 100%; }
 }

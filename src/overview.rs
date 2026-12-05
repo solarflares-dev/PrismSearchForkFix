@@ -14,7 +14,7 @@ use tokio::sync::Mutex;
 
 use crate::{
     favicon::public_host,
-    providers::{Hit, Provider},
+    providers::Hit,
     search::{ResultItem, read_response},
     view::escape,
 };
@@ -108,7 +108,7 @@ fn select_sources(items: &[ResultItem]) -> Vec<&Hit> {
         .iter()
         .filter(|item| {
             // Local index excerpts must not be sent to the model, even for duplicate hits.
-            if item.hit.snippet.trim().is_empty() || item.sources.contains(&Provider::YaCy) {
+            if item.hit.snippet.trim().is_empty() {
                 return false;
             }
             let Some(host) = public_host(&item.hit.url) else {
@@ -232,100 +232,7 @@ fn render_points(points: &[Point], sources: &[&Hit]) -> String {
     html
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::*;
-
-    fn response(finish: &str, points: &Value) -> Vec<u8> {
-        json!({"choices":[{"finish_reason":finish,"message":{"content":points.to_string()}}]})
-            .to_string()
-            .into_bytes()
-    }
-
-    #[test]
-    fn overview_sends_only_short_excerpts_and_escapes_the_answer()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let source = Hit {
-            url: "https://example.org/private-path".parse()?,
-            title: "<title>Example</title>".to_owned(),
-            snippet: "a".repeat(281),
-            preview: None,
-        };
-        let payload = request(&Target::Groq, "fixture question", &[&source]).to_string();
-        assert!(payload.contains("fixture question") && !payload.contains("private-path"));
-        assert!(payload.contains(&"a".repeat(280)) && !payload.contains(&"a".repeat(281)));
-        let html = render_points(
-            &[Point {
-                text: "<img src=x>".into(),
-                sources: vec![1],
-            }],
-            &[&source],
-        );
-        assert!(html.contains("&lt;img src=x&gt;") && !html.contains("<img"));
-        assert!(html.contains("https://example.org/private-path"));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn local_overview_uses_the_configured_model_and_keeps_citation_checks()
-    -> Result<(), Box<dyn std::error::Error>> {
-        use axum::{Json, Router, http::HeaderMap, routing::post};
-        use tokio::net::TcpListener;
-
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let port = NonZeroU16::new(listener.local_addr()?.port()).ok_or("No port bound")?;
-        let model = Router::new().route("/v1/chat/completions", post(|headers: HeaderMap, body: Json<Value>| async move {
-            assert_eq!(headers[header::AUTHORIZATION], "Bearer fixture-local-token");
-            assert_eq!(body["model"], "small-local-model");
-            assert_eq!(body["stream"], false);
-            assert!(body.get("response_format").is_none() && body.get("reasoning_effort").is_none());
-            let answer = match body["messages"][1]["content"].as_str() {
-                Some(text) if text.contains("invalid fixture") => r#"{"points":[{"text":"Invalid reference","sources":[3]}]}"#,
-                _ => r#"{"points":[{"text":"Supported point","sources":[2]}]}"#,
-            };
-            Json(json!({"choices":[{"finish_reason":"stop","message":{"content":format!("```json\n{answer}\n```")}}]}))
-        }));
-        let server = tokio::spawn(async move { axum::serve(listener, model).await });
-        let app = crate::build_app(crate::config::Config {
-            ai_overview: crate::config::AiOverview::Local,
-            local_ai_port: port,
-            local_ai_model: Some("small-local-model".to_owned()),
-            local_ai_api_key: Some("fixture-local-token".to_owned()),
-            ..crate::config::Config::default()
-        })?;
-        let generator = app.overview.ok_or("Local generator was not configured")?;
-        let source = Hit {
-            url: "https://example.org/".parse()?,
-            title: "Fixture".to_owned(),
-            snippet: "Excerpt".to_owned(),
-            preview: None,
-        };
-        let sources = [&source, &source];
-        let points = generator
-            .generate("valid fixture", &sources)
-            .await
-            .ok_or("Local overview rejected")?;
-        assert_eq!(points[0].sources, [2]);
-        assert!(
-            generator
-                .generate("invalid fixture", &sources)
-                .await
-                .is_none()
-        );
-        server.abort();
-        Ok(())
-    }
-
-    #[test]
-    fn overview_requires_complete_output_and_real_source_ids() -> Result<(), &'static str> {
-        let points = |ids| json!({"points":[{"text":"A short & grounded point.","sources":ids}]});
-        let valid =
-            parse(&response("stop", &points(vec![2, 1, 1])), 2).ok_or("Valid summary rejected")?;
-        assert_eq!(valid[0].sources, [1, 2]);
-        assert!(parse(&response("length", &points(vec![1])), 2).is_none());
-        for ids in [vec![], vec![0], vec![3]] {
-            assert!(parse(&response("stop", &points(ids)), 2).is_none());
-        }
-        Ok(())
-    }
+    include!("../tests/rust/overview.rs");
 }

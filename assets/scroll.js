@@ -10,7 +10,7 @@
 
   const keys = new Set(Array.from(list.querySelectorAll('.result[data-result-key]'), (item) => item.dataset.resultKey));
   const allowedTags = new Set(['LI', 'P', 'A', 'IMG', 'H2', 'SPAN', 'UL']);
-  const allowedAttributes = new Set(['class', 'role', 'aria-label', 'aria-hidden', 'alt', 'width', 'height', 'loading', 'decoding', 'tabindex']);
+  const allowedAttributes = new Set(['class', 'role', 'aria-label', 'aria-hidden', 'title', 'alt', 'width', 'height', 'loading', 'decoding', 'tabindex']);
   const copyNode = (node) => {
     if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent);
     if (node.nodeType !== Node.ELEMENT_NODE || !allowedTags.has(node.tagName)) return null;

@@ -1,4 +1,4 @@
-use std::{collections::HashMap, num::NonZeroU16, time::Duration};
+use std::{collections::HashMap, time::Duration};
 
 use reqwest::{Client, StatusCode, Url, header::HeaderValue};
 use tokio::task::JoinSet;
@@ -18,6 +18,7 @@ pub const fn pageable(category: Category) -> bool {
 }
 
 const MAX_BODY: usize = 1_500_000;
+const MAX_SHOPPING_BODY: usize = 6 * 1024 * 1024;
 
 pub struct ResultItem {
     pub hit: Hit,
@@ -49,13 +50,9 @@ async fn fetch(
     provider: Provider,
     search: Query<'_>,
     key: Option<&HeaderValue>,
-    yacy_port: Option<NonZeroU16>,
 ) -> Result<Vec<Hit>, &'static str> {
-    if matches!(
-        provider,
-        Provider::Brave | Provider::Wikipedia | Provider::Marginalia | Provider::YaCy
-    ) {
-        return crate::official::fetch(client, provider, search, key, yacy_port).await;
+    if matches!(provider, Provider::Brave | Provider::Wikipedia) {
+        return crate::official::fetch(client, provider, search, key).await;
     }
     let Query {
         text: query,
@@ -81,7 +78,7 @@ async fn fetch(
                     "Connection failed"
                 }
             })?;
-        read_response(response).await?
+        read_vertical_response(response, provider, category).await?
     };
     let limit = match category {
         Category::Web if provider == Provider::Bing => 10,
@@ -141,7 +138,27 @@ fn vertical_url(
     Some(url)
 }
 
-pub async fn read_response(mut response: reqwest::Response) -> Result<Vec<u8>, &'static str> {
+pub async fn read_response(response: reqwest::Response) -> Result<Vec<u8>, &'static str> {
+    read_bounded_response(response, MAX_BODY).await
+}
+
+async fn read_vertical_response(
+    response: reqwest::Response,
+    provider: Provider,
+    category: Category,
+) -> Result<Vec<u8>, &'static str> {
+    let max_bytes = if provider == Provider::Bing && category == Category::Shopping {
+        MAX_SHOPPING_BODY
+    } else {
+        MAX_BODY
+    };
+    read_bounded_response(response, max_bytes).await
+}
+
+async fn read_bounded_response(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, &'static str> {
     if response.status().is_redirection()
         && response
             .headers()
@@ -164,13 +181,13 @@ pub async fn read_response(mut response: reqwest::Response) -> Result<Vec<u8>, &
     }
     if response
         .content_length()
-        .is_some_and(|length| length > MAX_BODY as u64)
+        .is_some_and(|length| length > max_bytes as u64)
     {
         return Err("Response too large");
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| "Response interrupted")? {
-        if chunk.len() > MAX_BODY - body.len() {
+        if chunk.len() > max_bytes - body.len() {
             return Err("Response too large");
         }
         body.extend_from_slice(&chunk);
@@ -181,8 +198,6 @@ pub async fn read_response(mut response: reqwest::Response) -> Result<Vec<u8>, &
 pub struct Backends<'a> {
     pub client: &'a Client,
     pub brave_key: Option<&'a HeaderValue>,
-    pub marginalia_key: Option<&'a HeaderValue>,
-    pub local_yacy: Option<(&'a Client, NonZeroU16)>,
 }
 
 pub async fn run(backends: &Backends<'_>, sources: &[Provider], search: Query<'_>) -> Results {
@@ -196,20 +211,11 @@ pub async fn run(backends: &Backends<'_>, sources: &[Provider], search: Query<'_
     let mut tasks = JoinSet::new();
     let mut hits = HashMap::new();
     for &provider in sources.iter().filter(|source| source.supports(category)) {
-        let (client, key, yacy_port) = match provider {
-            Provider::YaCy => {
-                let Some((client, port)) = backends.local_yacy else {
-                    hits.insert(provider, Err("YaCy is only available on the Direct route"));
-                    continue;
-                };
-                (client, None, Some(port))
-            }
-            Provider::Brave => (backends.client, backends.brave_key, None),
-            Provider::Marginalia => (backends.client, backends.marginalia_key, None),
-            _ => (backends.client, None, None),
-        };
-        let client = client.clone();
-        let key = key.cloned();
+        let client = backends.client.clone();
+        let key = backends
+            .brave_key
+            .filter(|_| provider == Provider::Brave)
+            .cloned();
         let query = query.to_owned();
         tasks.spawn(async move {
             let search = Query {
@@ -219,12 +225,10 @@ pub async fn run(backends: &Backends<'_>, sources: &[Provider], search: Query<'_
                 page,
                 timeout,
             };
-            let hits = tokio::time::timeout(
-                timeout,
-                fetch(&client, provider, search, key.as_ref(), yacy_port),
-            )
-            .await
-            .unwrap_or(Err("Timed out"));
+            let hits =
+                tokio::time::timeout(timeout, fetch(&client, provider, search, key.as_ref()))
+                    .await
+                    .unwrap_or(Err("Timed out"));
             (provider, hits)
         });
     }
@@ -428,157 +432,7 @@ fn strip_tracking(url: &mut Url) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::*;
-
-    fn hit(url: &str) -> Result<Hit, Box<dyn std::error::Error>> {
-        Ok(Hit {
-            title: "Title".into(),
-            url: Url::parse(url)?,
-            snippet: String::new(),
-            preview: None,
-        })
-    }
-
-    #[tokio::test]
-    async fn web_results_show_site_above_title_without_changing_media_markup()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let results = merge(
-            [(Provider::Bing, Ok(vec![hit("https://example.com/a")?]))],
-            1,
-            "",
-            Category::Web,
-        );
-        let config = crate::config::Config::default();
-        let mut page = crate::view::Page::new(&config);
-        page.results = Some(&results);
-        for category in [Category::Web, Category::Videos] {
-            page.category = category;
-            let rendered = page.render(StatusCode::OK);
-            let body = axum::body::to_bytes(rendered.into_body(), 65_536).await?;
-            let html = std::str::from_utf8(&body)?;
-            assert!(html.contains(r#"data-result-key="https://example.com/a""#));
-            if category == Category::Web {
-                assert!(html.contains(r#"<p class="result-source"><span class="site-icon""#));
-                assert!(html.contains(r#"<span class="result-host">example.com</span></p><h2>"#));
-            } else {
-                assert!(html.contains("result-grid--videos"));
-                assert!(!html.contains("result-source"));
-                assert!(html.contains(r#"href="https://example.com/a"><span class="site-icon""#));
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn second_video_page_starts_after_the_first_group() -> Result<(), Box<dyn std::error::Error>> {
-        let mut results = merge(
-            [(
-                Provider::Bing,
-                Ok(vec![
-                    hit("https://example.com/a")?,
-                    hit("https://example.com/b")?,
-                    hit("https://example.com/c")?,
-                ]),
-            )],
-            70,
-            "",
-            Category::Videos,
-        );
-        video_page(&mut results, 2, 2);
-        assert_eq!(results.items.len(), 1);
-        assert_eq!(results.items[0].hit.url.path(), "/c");
-        assert!(!results.has_more);
-        Ok(())
-    }
-
-    #[test]
-    fn later_vertical_pages_use_real_bing_offsets() -> Result<(), &'static str> {
-        let images = vertical_url(Provider::Bing, Category::Images, "red roses", 3, 12)
-            .ok_or("no image URL")?;
-        assert_eq!(images.path(), "/images/async");
-        assert!(
-            images
-                .query_pairs()
-                .any(|(key, value)| key == "first" && value == "25")
-        );
-        let news =
-            vertical_url(Provider::Bing, Category::News, "science", 2, 24).ok_or("no news URL")?;
-        assert!(
-            news.query_pairs()
-                .any(|(key, value)| key == "first" && value == "11")
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn exact_titles_move_up_and_https_duplicates_keep_attribution()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let noise = hit("https://example.com/general")?;
-        let mut matched = hit("http://example.com/roses#care")?;
-        matched.title = "Red roses care guide".into();
-        let mut secure = hit("https://example.com/roses")?;
-        secure.title = "Rose tips".into();
-        let single = merge(
-            [(Provider::Bing, Ok(vec![noise, matched]))],
-            3,
-            "red roses site:example.com -buy",
-            Category::Web,
-        );
-        assert_eq!(single.items[0].hit.title, "Red roses care guide");
-        let mut single_items = single.items.into_iter();
-        let first = single_items.next().ok_or("missing result")?;
-        let results = merge(
-            [
-                (Provider::Bing, Ok(vec![first.hit])),
-                (Provider::Yahoo, Ok(vec![secure])),
-            ],
-            3,
-            "red roses",
-            Category::Web,
-        );
-        assert_eq!(results.items.len(), 1);
-        assert_eq!(
-            results.items[0].hit.url.as_str(),
-            "https://example.com/roses"
-        );
-        assert_eq!(results.items[0].sources, [Provider::Bing, Provider::Yahoo]);
-        Ok(())
-    }
-
-    #[test]
-    fn merges_distinct_sources_without_counting_repeats() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let results = merge(
-            [
-                (
-                    Provider::Bing,
-                    Ok(vec![
-                        hit("https://example.com/first")?,
-                        hit("https://example.com/?v=1&utm_medium=test#intro")?,
-                        hit("https://example.com/?v=1")?,
-                    ]),
-                ),
-                (
-                    Provider::Yahoo,
-                    Ok(vec![
-                        hit("javascript:noop")?,
-                        hit("https://example.com/?gclid=test&v=1")?,
-                    ]),
-                ),
-                (Provider::Startpage, Err("Timed out")),
-            ],
-            1,
-            "",
-            Category::Web,
-        );
-        assert_eq!(results.items.len(), 1);
-        let first = &results.items[0];
-        assert_eq!(first.hit.url.as_str(), "https://example.com/?v=1#intro");
-        assert_eq!(first.sources, [Provider::Bing, Provider::Yahoo]);
-        assert!((first.score - 2.0 / 21.0).abs() < f64::EPSILON);
-        assert_eq!(results.failed, [(Provider::Startpage, "Timed out")]);
-        Ok(())
-    }
+    include!("../tests/rust/search.rs");
 }

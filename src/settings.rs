@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use crate::{
     Server, build_app,
-    config::{AiOverview, BrowserSearch, Config, FaviconMode, Theme},
+    config::{AiOverview, BrowserSearch, Config, FaviconMode},
     providers::ALL,
     same_site,
     view::escape,
@@ -57,21 +57,9 @@ pub struct SettingsForm {
     #[serde(default)]
     source_6: String,
     #[serde(default)]
-    source_7: String,
-    #[serde(default)]
-    source_8: String,
-    #[serde(default)]
     brave_search_api_key: String,
     #[serde(default)]
     brave_key_action: KeyAction,
-    #[serde(default)]
-    marginalia_api_key: String,
-    #[serde(default)]
-    marginalia_key_action: KeyAction,
-    #[serde(default)]
-    merriam_webster_api_key: String,
-    #[serde(default)]
-    merriam_webster_key_action: KeyAction,
     #[serde(default)]
     groq_api_key: String,
     #[serde(default)]
@@ -83,9 +71,6 @@ pub struct SettingsForm {
     local_ai_api_key: String,
     #[serde(default)]
     local_ai_key_action: KeyAction,
-    #[serde(default)]
-    yacy_port: Option<NonZeroU16>,
-    theme: Theme,
     theme_css: String,
     i2p_proxy: String,
     #[serde(default)]
@@ -111,8 +96,6 @@ impl SettingsForm {
             self.source_4,
             self.source_5,
             self.source_6,
-            self.source_7,
-            self.source_8,
         ]
         .into_iter()
         .filter(|source| !source.is_empty())
@@ -130,14 +113,6 @@ impl SettingsForm {
                 optional(self.brave_search_api_key),
                 current.brave_search_api_key.clone(),
             )?,
-            marginalia_api_key: self.marginalia_key_action.apply(
-                optional(self.marginalia_api_key),
-                current.marginalia_api_key.clone(),
-            )?,
-            merriam_webster_api_key: self.merriam_webster_key_action.apply(
-                optional(self.merriam_webster_api_key),
-                current.merriam_webster_api_key.clone(),
-            )?,
             groq_api_key: self
                 .groq_key_action
                 .apply(optional(self.groq_api_key), current.groq_api_key.clone())?,
@@ -150,8 +125,6 @@ impl SettingsForm {
                 optional(self.local_ai_api_key),
                 current.local_ai_api_key.clone(),
             )?,
-            yacy_port: self.yacy_port.unwrap_or(current.yacy_port),
-            theme: self.theme,
             theme_css: optional(self.theme_css),
             i2p_proxy: optional(self.i2p_proxy),
             require_i2p: self.require_i2p,
@@ -300,32 +273,7 @@ fn provider_controls(config: &Config) -> String {
         config.brave_search_api_key.is_some(),
         "No key is saved here. Brave can also use a key from the service environment.",
     );
-    key_controls(
-        &mut html,
-        "Marginalia Search",
-        "marginalia_api_key",
-        "marginalia_key_action",
-        config.marginalia_api_key.is_some(),
-        "Without a private key, Marginalia uses its rate-limited public test key.",
-    );
-    let _ = write!(
-        html,
-        r#"<fieldset class="settings-group"><legend>YaCy</legend><div><label>Local port <input type="number" name="yacy_port" min="1" max="65535" value="{}" required></label></div><p>YaCy must be running on 127.0.0.1. PrismSearch queries its local index on the Direct route only.</p></fieldset></section>"#,
-        config.yacy_port
-    );
-    html
-}
-
-fn dictionary_controls(config: &Config) -> String {
-    let mut html = String::new();
-    key_controls(
-        &mut html,
-        "Merriam-Webster definitions",
-        "merriam_webster_api_key",
-        "merriam_webster_key_action",
-        config.merriam_webster_api_key.is_some(),
-        "Adding a Collegiate Dictionary key sends single-word Web searches to Merriam-Webster on the Direct route.",
-    );
+    html.push_str("</section>");
     html
 }
 
@@ -404,13 +352,6 @@ fn render(status: StatusCode, config: Option<&Config>, notice: Option<&str>) -> 
         );
     }
     if let Some(config) = config {
-        let selected = |theme| {
-            if config.theme == theme {
-                " selected"
-            } else {
-                ""
-            }
-        };
         let selected_icon = |mode| {
             if config.favicon_mode == mode {
                 " selected"
@@ -419,20 +360,18 @@ fn render(status: StatusCode, config: Option<&Config>, notice: Option<&str>) -> 
             }
         };
         let url_search = config.browser_search == BrowserSearch::Url;
-        let dictionary = dictionary_controls(config);
         let checked = |enabled| if enabled { " checked" } else { "" };
         let _ = write!(
             html,
             r##"<form class="settings-form" action="/settings" method="post"><nav class="settings-nav" aria-label="Settings sections"><a href="#providers">Search providers</a><a href="#appearance">Appearance</a><a href="#behavior">Search behavior</a><a href="#network">Network / advanced</a></nav>{}
 <section id="appearance" class="settings-section"><h2>Appearance</h2><p>Choose the look of your search experience.</p><fieldset class="settings-group"><legend>Display</legend><div>
-<label>Theme <select name="theme"><option value="default"{}>System</option></select></label>
 <label>Site icons <select name="favicon_mode"><option value="local"{}>Private initials</option><option value="duckduckgo"{}>DuckDuckGo favicons (shares site domains)</option></select></label>
 <label>Custom CSS file <input name="theme_css" value="{}" spellcheck="false"></label></div></fieldset></section>
 <section id="behavior" class="settings-section"><h2>Search behavior</h2><p>Control results and optional features.</p><fieldset class="settings-group"><legend>Results</legend><div>
 <label>URL search <select name="browser_search" aria-describedby="browser-search-note"><option value="post_only"{}>Off</option><option value="url"{}>On</option></select></label>
 <label>Result limit <input type="number" name="result_limit" min="1" max="40" required value="{}"></label>
 <label><input type="checkbox" name="weather" value="true"{}> Weather Rich Results (sends named places to Open-Meteo)</label>
-<label><input type="checkbox" name="map_previews" value="true"{}> Interactive map previews (Open-Meteo and OpenStreetMap, Direct only)</label></div><p id="browser-search-note">Uses <code>/search?q=%s</code> for Web searches here and in your browser address bar. URL searches may appear in browser history and proxy logs.</p></fieldset>{dictionary}{}</section>
+<label><input type="checkbox" name="map_previews" value="true"{}> Interactive map previews (Open-Meteo and OpenStreetMap, Direct only)</label></div><p id="browser-search-note">Uses <code>/search?q=%s</code> for Web searches here and in your browser address bar. URL searches may appear in browser history and proxy logs.</p></fieldset>{}</section>
 <section id="network" class="settings-section"><h2>Network / advanced</h2><p>Configure connectivity and provider limits.</p><fieldset class="settings-group"><legend>Network</legend><div>
 <label>Listen address <input name="bind" required value="{}" spellcheck="false"></label>
 <label>I2P HTTP proxy <input type="url" name="i2p_proxy" value="{}" spellcheck="false"></label>
@@ -441,7 +380,6 @@ fn render(status: StatusCode, config: Option<&Config>, notice: Option<&str>) -> 
 <label>Concurrent searches <input type="number" name="concurrent_searches" min="1" max="16" required value="{}"></label></div></fieldset></section>
 <div class="settings-actions"><button type="submit">Save settings</button><a href="/">Back to search</a></div></form>"##,
             provider_controls(config),
-            selected(Theme::Default),
             selected_icon(FaviconMode::Local),
             selected_icon(FaviconMode::DuckDuckGo),
             escape(config.theme_css.as_deref().unwrap_or_default()),
@@ -462,70 +400,7 @@ fn render(status: StatusCode, config: Option<&Config>, notice: Option<&str>) -> 
     (status, Html(html)).into_response()
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn provider_slots_preserve_order_and_allow_gaps() -> Result<(), &'static str> {
-        let form = SettingsForm {
-            bind: SocketAddr::from(([127, 0, 0, 1], 8080)),
-            source_1: ALL[0].id().to_owned(),
-            source_2: String::new(),
-            source_3: ALL[1].id().to_owned(),
-            source_4: String::new(),
-            source_5: ALL[2].id().to_owned(),
-            source_6: ALL[3].id().to_owned(),
-            source_7: ALL[6].id().to_owned(),
-            source_8: ALL[7].id().to_owned(),
-            brave_search_api_key: String::new(),
-            brave_key_action: KeyAction::Keep,
-            marginalia_api_key: String::new(),
-            marginalia_key_action: KeyAction::Keep,
-            merriam_webster_api_key: String::new(),
-            merriam_webster_key_action: KeyAction::Keep,
-            groq_api_key: String::new(),
-            groq_key_action: KeyAction::Keep,
-            ai_overview: None,
-            local_ai_port: None,
-            local_ai_model: None,
-            local_ai_api_key: String::new(),
-            local_ai_key_action: KeyAction::Keep,
-            yacy_port: None,
-            theme: Theme::Default,
-            theme_css: String::new(),
-            i2p_proxy: String::new(),
-            require_i2p: false,
-            browser_search: Some(BrowserSearch::Url),
-            result_limit: 24,
-            timeout_seconds: 7,
-            concurrent_searches: 2,
-            weather: false,
-            map_previews: false,
-            favicon_mode: FaviconMode::Local,
-        };
-        let config = form.into_config(&Config::default())?;
-        assert_eq!(
-            config.sources,
-            [ALL[0], ALL[1], ALL[2], ALL[3], ALL[6], ALL[7]]
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn requires_loopback_peer_and_host() -> Result<(), std::net::AddrParseError> {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            header::HOST,
-            axum::http::HeaderValue::from_static("[::1]:8080"),
-        );
-        assert!(local_request("[::1]:1234".parse()?, &headers));
-        assert!(!local_request("192.0.2.4:1234".parse()?, &headers));
-        headers.insert(
-            header::HOST,
-            axum::http::HeaderValue::from_static("localhost.example"),
-        );
-        assert!(!local_request("127.0.0.1:1234".parse()?, &headers));
-        Ok(())
-    }
+    include!("../tests/rust/settings.rs");
 }

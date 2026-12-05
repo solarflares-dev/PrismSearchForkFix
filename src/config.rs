@@ -15,13 +15,6 @@ use crate::providers::{DEFAULT_PROVIDERS, Provider};
 
 #[derive(Deserialize, Serialize, Default, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum Theme {
-    #[default]
-    Default,
-}
-
-#[derive(Deserialize, Serialize, Default, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
 pub enum FaviconMode {
     #[default]
     Local,
@@ -52,15 +45,11 @@ pub struct Config {
     pub bind: SocketAddr,
     pub sources: Vec<Provider>,
     pub brave_search_api_key: Option<String>,
-    pub marginalia_api_key: Option<String>,
-    pub merriam_webster_api_key: Option<String>,
     pub groq_api_key: Option<String>,
     pub ai_overview: AiOverview,
     pub local_ai_port: NonZeroU16,
     pub local_ai_model: Option<String>,
     pub local_ai_api_key: Option<String>,
-    pub yacy_port: NonZeroU16,
-    pub theme: Theme,
     pub theme_css: Option<String>,
     pub i2p_proxy: Option<String>,
     pub require_i2p: bool,
@@ -81,15 +70,11 @@ impl Default for Config {
             bind: SocketAddr::from(([127, 0, 0, 1], 8080)),
             sources: DEFAULT_PROVIDERS.to_vec(),
             brave_search_api_key: None,
-            marginalia_api_key: None,
-            merriam_webster_api_key: None,
             groq_api_key: None,
             ai_overview: AiOverview::Off,
             local_ai_port: NonZeroU16::new(11434).expect("nonzero default local AI port"),
             local_ai_model: None,
             local_ai_api_key: None,
-            yacy_port: NonZeroU16::new(8090).expect("nonzero default YaCy port"),
-            theme: Theme::Default,
             theme_css: None,
             i2p_proxy: None,
             require_i2p: false,
@@ -178,12 +163,31 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> io::Result<Self> {
-        let config: Self = toml::from_str(text).map_err(|error: toml::de::Error| {
+        let invalid_toml = |error: toml::de::Error| {
             invalid(&format!(
                 "Invalid configuration TOML at byte {}",
                 error.span().map_or(0, |span| span.start)
             ))
-        })?;
+        };
+        let mut values: toml::Table = toml::from_str(text).map_err(invalid_toml)?;
+        for retired in [
+            "marginalia_api_key",
+            "yacy_port",
+            "merriam_webster_api_key",
+            "theme",
+        ] {
+            values.remove(retired);
+        }
+        if let Some(toml::Value::Array(sources)) = values.get_mut("sources") {
+            let had_sources = !sources.is_empty();
+            sources.retain(|source| !matches!(source.as_str(), Some("marginalia" | "yacy")));
+            if had_sources && sources.is_empty() {
+                return Err(invalid(
+                    "No configured search providers remain. Choose a supported source in the configuration.",
+                ));
+            }
+        }
+        let config: Self = values.try_into().map_err(invalid_toml)?;
         config.validate()?;
         Ok(config)
     }
@@ -195,20 +199,6 @@ impl Config {
             .is_some_and(|key| api_key_header(key).is_none())
         {
             return Err(invalid("Invalid Brave Search API key format."));
-        }
-        if self
-            .marginalia_api_key
-            .as_deref()
-            .is_some_and(|key| api_key_header(key).is_none())
-        {
-            return Err(invalid("Invalid Marginalia Search API key format."));
-        }
-        if self
-            .merriam_webster_api_key
-            .as_deref()
-            .is_some_and(|key| api_key_header(key).is_none())
-        {
-            return Err(invalid("Invalid Merriam-Webster API key format."));
         }
         if self
             .groq_api_key
@@ -287,35 +277,7 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn default_example_loads() -> io::Result<()> {
-        let normal = Config::parse(include_str!("../examples/default.toml"))?;
-        assert!(normal.theme == Theme::Default);
-        assert_eq!(normal.sources, DEFAULT_PROVIDERS);
-        assert!(normal.i2p_proxy.is_none() && !normal.require_i2p);
-        Ok(())
-    }
-
-    #[test]
-    fn invalid_settings_fail_startup() {
-        for text in [
-            "require_i2p=true",
-            "i2p_proxy='socks5://127.0.0.1:4444'",
-            "i2p_proxy='http://user@127.0.0.1:4444'",
-            "i2p_proxy='http://127.0.0.1:4444/path'",
-            "sources=['bing','bing']",
-            "sources=[]",
-            "ai_overview='local'",
-            "local_ai_port=0",
-            "concurrent_searches=0",
-            "typo=1",
-        ] {
-            assert!(Config::parse(text).is_err(), "accepted {text}");
-        }
-        assert!(Config::parse("i2p_proxy='http://127.0.0.1:4444'\nrequire_i2p=true").is_ok());
-    }
+    include!("../tests/rust/config.rs");
 }

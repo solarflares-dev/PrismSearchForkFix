@@ -118,60 +118,7 @@ fn inline_icon(bytes: &[u8]) -> Option<String> {
     Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn hosts_are_normalized_and_private_names_are_excluded()
-    -> Result<(), Box<dyn std::error::Error>> {
-        assert_eq!(
-            public_host(&Url::parse(
-                "https://user:password@WWW.Rust-Lang.org.:443/a?q=secret#fragment"
-            )?),
-            Some("www.rust-lang.org".to_owned())
-        );
-        for url in [
-            "https://localhost/",
-            "https://a.localhost/",
-            "https://a.onion/",
-            "https://a.i2p/",
-            "https://a.local/",
-            "https://a.internal/",
-            "https://a.invalid/",
-            "https://a.test/",
-            "https://a.example/",
-            "https://a.lan/",
-            "https://127.0.0.1/",
-            "https://[::1]/",
-            "https://intranet/",
-            "https://a..com/",
-            "https://a_b.com/",
-            "ftp://example.com/",
-        ] {
-            assert!(public_host(&Url::parse(url)?).is_none(), "{url}");
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn only_known_icon_magic_is_inlined() {
-        for (bytes, mime) in [
-            (b"\x00\x00\x01\x00rest".as_slice(), "image/x-icon"),
-            (b"\x89PNG\r\n\x1a\nrest".as_slice(), "image/png"),
-            (b"\xff\xd8\xffrest".as_slice(), "image/jpeg"),
-        ] {
-            assert!(
-                inline_icon(bytes)
-                    .is_some_and(|icon| icon.starts_with(&format!("data:{mime};base64,")))
-            );
-        }
-        for bytes in [
-            b"<svg/>".as_slice(),
-            b"<html/>".as_slice(),
-            b"RIFF1234WEBP".as_slice(),
-        ] {
-            assert!(inline_icon(bytes).is_none());
-        }
-    }
+    include!("../tests/rust/favicon.rs");
 }

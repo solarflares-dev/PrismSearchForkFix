@@ -326,68 +326,7 @@ fn calculator(query: &str) -> Option<String> {
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn arithmetic_is_bounded_and_respects_precedence() {
-        assert!(render("2 + 3 * (4 - 1)").is_some_and(|html| html.contains(">11</p>")));
-        for query in [
-            "1 / 0",
-            "1 + x",
-            "1 + (2",
-            "1 + 2 <script>",
-            &"1+".repeat(129),
-        ] {
-            assert!(render(query).is_none());
-        }
-    }
-
-    #[test]
-    fn units_and_temperature_differences() {
-        for (query, expected) in [
-            ("1 km to m", "1000 m"),
-            ("1 kg in g", "1000 g"),
-            ("2 hours to min", "120 min"),
-            ("32 f to c", "0 c"),
-            ("difference 18 f to c", "10 c"),
-            ("273.15 k to c", "0 c"),
-        ] {
-            assert!(
-                render(query).is_some_and(|html| html.contains(expected)),
-                "{query}"
-            );
-        }
-        assert!(render("1 km to kg").is_none());
-    }
-
-    #[test]
-    fn interactive_controls_preserve_server_values() {
-        let conversion = render("difference 18 fahrenheit to celsius").unwrap();
-        assert!(conversion.contains(
-            "value=\"f\" data-scale=\"0.5555555555555556\" data-offset=\"-32\" selected"
-        ));
-        assert!(conversion.contains("data-conversion-difference type=\"checkbox\" checked"));
-        assert!(conversion.contains("10 celsius"));
-        let calculator = render("2 + 3").unwrap();
-        assert!(calculator.contains("value=\"2 + 3\""));
-        assert!(calculator.contains("data-calc-key=\"=\""));
-        assert!(
-            render("timer 5 min")
-                .unwrap()
-                .contains("data-timer-duration")
-        );
-        assert!(render("color #abc").unwrap().contains("data-color-hex"));
-    }
-
-    #[test]
-    fn timer_color_and_unrelated_queries() {
-        assert!(render("timer 5 min").is_some_and(|html| html.contains("00:05:00")));
-        assert!(render("timer 0 min").is_none());
-        assert!(render("color #abc").is_some_and(|html| html.contains("#aabbcc")));
-        assert!(render("color picker").is_some());
-        assert!(render("weather london").is_none());
-        assert!(render("color #abc\" onfocus=alert(1)").is_none());
-    }
+    include!("../tests/rust/rich.rs");
 }

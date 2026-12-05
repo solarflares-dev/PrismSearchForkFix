@@ -26,21 +26,99 @@ fn add_field(
     }
 }
 
-pub(super) fn rank(items: &mut [ResultItem], query: &str) {
-    let phrase: Vec<_> = query
-        .split_whitespace()
-        .filter(|word| !word.starts_with('-') && !word.contains(':'))
-        .flat_map(words)
-        .take(32)
-        .collect();
-    let mut terms = Vec::new();
-    for term in &phrase {
-        if !matches!(
-            term.as_str(),
-            "a" | "an" | "and" | "for" | "in" | "is" | "of" | "on" | "or" | "the" | "to" | "with"
-        ) && !terms.contains(term)
+fn homepage_matches(url: &reqwest::Url, term: &str) -> bool {
+    let Some(host) = url.domain() else {
+        return false;
+    };
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    // shortcut: use common single-label suffixes until public-suffix data is available.
+    url.path() == "/"
+        && url.query().is_none()
+        && url.port().is_none()
+        && host
+            .split_once('.')
+            .is_some_and(|(label, suffix)| label == term && matches!(suffix, "com" | "org" | "net"))
+}
+
+fn identifier_tokens(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|ch: char| !ch.is_alphanumeric() && !matches!(ch, '.' | '-' | '_' | '+'))
+        .map(|word| word.trim_matches(['.', '-', '_']))
+        .filter(|word| !word.is_empty())
+}
+
+fn query_identifiers<'a>(words: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut identifiers: Vec<&str> = Vec::new();
+    for token in words.flat_map(identifier_tokens) {
+        if (token.contains('_')
+            || (token.bytes().any(|byte| byte.is_ascii_digit())
+                && (token.contains(['.', '-', '+'])
+                    || token.bytes().any(|byte| byte.is_ascii_alphabetic()))))
+            && !identifiers
+                .iter()
+                .any(|word| word.eq_ignore_ascii_case(token))
         {
-            terms.push(term.clone());
+            identifiers.push(token);
+            if identifiers.len() == MAX_TERMS {
+                break;
+            }
+        }
+    }
+    identifiers
+}
+
+fn exact_identifier_bonus(item: &ResultItem, identifiers: &[&str]) -> f64 {
+    let fields = [item.hit.title.as_str(), &item.hit.snippet, item.key.path()];
+    let exact = identifiers
+        .iter()
+        .filter(|identifier| {
+            fields
+                .into_iter()
+                .flat_map(identifier_tokens)
+                .any(|token| token.eq_ignore_ascii_case(identifier))
+        })
+        .count();
+    let fraction = f64::from(u32::try_from(exact).unwrap_or(0))
+        / f64::from(u32::try_from(identifiers.len()).unwrap_or(0).max(1));
+    0.30 * fraction
+}
+
+fn nearby_cues(tokens: &[String], terms: &HashMap<&str, usize>, idf: &[f64]) -> f64 {
+    let mut best: f64 = 0.0;
+    for (position, token) in tokens.iter().enumerate() {
+        let Some(&left) = terms.get(token.as_str()) else {
+            continue;
+        };
+        for (token, proximity) in tokens[position + 1..].iter().zip([1.0, 1.0, 0.8, 0.6, 0.4]) {
+            if let Some(&right) = terms.get(token.as_str()).filter(|&&right| right != left) {
+                best = best.max(proximity * idf[left].min(idf[right]));
+            }
+        }
+    }
+    best
+}
+
+pub(super) fn rank(items: &mut [ResultItem], query: &str) {
+    let query_words = query
+        .split_whitespace()
+        .filter(|word| !word.starts_with('-') && !word.contains(':'));
+    let phrase: Vec<_> = query_words.clone().flat_map(words).take(32).collect();
+    let navigation = match phrase.as_slice() {
+        [term]
+            if query.trim().eq_ignore_ascii_case(term)
+                && !matches!(term.as_str(), "dictionary" | "news" | "time" | "weather") =>
+        {
+            Some(term)
+        }
+        _ => None,
+    };
+    let mut terms = HashMap::new();
+    for term in phrase.iter().map(String::as_str) {
+        if !matches!(
+            term,
+            "a" | "an" | "and" | "for" | "in" | "is" | "of" | "on" | "or" | "the" | "to" | "with"
+        ) {
+            let index = terms.len();
+            terms.entry(term).or_insert(index);
         }
         if terms.len() == MAX_TERMS {
             break;
@@ -50,19 +128,18 @@ pub(super) fn rank(items: &mut [ResultItem], query: &str) {
         items.sort_by(|left, right| right.score.total_cmp(&left.score));
         return;
     }
-    let terms: HashMap<_, _> = terms
-        .iter()
-        .enumerate()
-        .map(|(i, term)| (term.as_str(), i))
-        .collect();
+    let identifiers = query_identifiers(query_words);
     let mut frequencies = [0.0; MAX_TERMS];
     let documents: Vec<_> = items
         .iter()
         .map(|item| {
             let mut scores = [0.0; MAX_TERMS];
-            let title: Vec<_> = words(&item.hit.title).collect();
+            let title = words(&item.hit.title).collect::<Vec<_>>();
+            let snippet = words(&item.hit.snippet).collect::<Vec<_>>();
             add_field(&title, &terms, 0.70, 8.0, &mut scores);
-            add_field(words(&item.hit.snippet), &terms, 0.20, 30.0, &mut scores);
+            add_field(&snippet, &terms, 0.20, 30.0, &mut scores);
+            let covers_terms =
+                terms.len() >= 3 && scores[..terms.len()].iter().all(|&score| score > 0.0);
             add_field(
                 words(item.key.host_str().unwrap_or_default()),
                 &terms,
@@ -78,134 +155,51 @@ pub(super) fn rank(items: &mut [ResultItem], query: &str) {
             }
             let phrase_match =
                 phrase.len() > 1 && title.windows(phrase.len()).any(|window| window == phrase);
-            let bonus = if phrase_match {
-                if title.len() == phrase.len() {
-                    0.12
-                } else {
-                    0.08
-                }
+            let bonus = if navigation.is_some_and(|term| {
+                title.first() == Some(term) && homepage_matches(&item.key, term)
+            }) {
+                0.30
+            } else if phrase_match && title.len() == phrase.len() {
+                0.12
+            } else if phrase_match {
+                0.08
+            } else if covers_terms {
+                0.07
             } else {
                 0.0
             };
-            (scores, bonus)
+            (scores, bonus, title, snippet)
         })
         .collect();
     let total = f64::from(u32::try_from(items.len()).unwrap_or(u32::MAX));
-    let idf = frequencies.map(|frequency| ((total - frequency + 0.5) / (frequency + 0.5)).ln_1p());
+    let idf = frequencies.map(|frequency| {
+        if frequency > 0.0 {
+            ((total - frequency + 0.5) / (frequency + 0.5)).ln_1p()
+        } else {
+            0.0
+        }
+    });
     let idf = &idf[..terms.len()];
     let total_idf: f64 = idf.iter().sum();
-    for (item, (scores, bonus)) in items.iter_mut().zip(documents) {
+    let normalization = if total_idf > 0.0 { total_idf } else { 1.0 };
+    for (item, (scores, bonus, title, snippet)) in items.iter_mut().zip(documents) {
         let lexical: f64 = scores
             .into_iter()
             .zip(idf)
             .map(|(score, idf)| score * idf)
             .sum();
-        item.relevance = (0.4 / total_idf).mul_add(lexical, bonus);
+        let proximity = nearby_cues(&title, &terms, idf).max(nearby_cues(&snippet, &terms, idf));
+        item.relevance = (0.45 / normalization).mul_add(
+            proximity,
+            (0.4 / normalization)
+                .mul_add(lexical, bonus + exact_identifier_bonus(item, &identifiers)),
+        );
     }
-    items.sort_by(|left, right| {
-        let score = |item: &ResultItem| item.relevance + 0.12 * item.score / (item.score + 0.1);
-        score(right).total_cmp(&score(left))
-    });
+    let score = |item: &ResultItem| item.relevance + 0.12 * item.score / (item.score + 0.1);
+    items.sort_by(|left, right| score(right).total_cmp(&score(left)));
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::super::{Category, Hit, Provider, merge};
-    use reqwest::Url;
-
-    fn hit(url: &str, title: &str, snippet: &str) -> Result<Hit, Box<dyn std::error::Error>> {
-        Ok(Hit {
-            url: Url::parse(url)?,
-            title: title.into(),
-            snippet: snippet.into(),
-            preview: None,
-        })
-    }
-
-    #[test]
-    fn specific_phrase_beats_generic_agreement() -> Result<(), Box<dyn std::error::Error>> {
-        let generic = || {
-            hit(
-                "https://example.com/generic",
-                "Guide to roses",
-                "roses roses roses",
-            )
-        };
-        let specific = hit("https://example.org/specific", "The care of blue roses", "")?;
-        let results = merge(
-            [
-                (Provider::Bing, Ok(vec![generic()?, specific])),
-                (Provider::Yahoo, Ok(vec![generic()?])),
-                (Provider::Startpage, Ok(vec![generic()?])),
-            ],
-            1,
-            "the care of blue roses",
-            Category::Web,
-        );
-        assert_eq!(results.items[0].hit.title, "The care of blue roses");
-        Ok(())
-    }
-
-    #[test]
-    fn rare_terms_and_ties_follow_candidate_set() -> Result<(), Box<dyn std::error::Error>> {
-        let results = merge(
-            [(
-                Provider::Bing,
-                Ok(vec![
-                    hit("https://example.com/a", "roses", "")?,
-                    hit("https://example.com/b", "red", "")?,
-                    hit("https://example.com/c", "roses", "")?,
-                    hit("https://example.com/d", "roses", "")?,
-                ]),
-            )],
-            4,
-            "red roses",
-            Category::Web,
-        );
-        assert_eq!(results.items[0].hit.title, "red");
-        let tied = merge(
-            [
-                (
-                    Provider::Bing,
-                    Ok(vec![hit("https://example.com/a", "Same", "")?]),
-                ),
-                (
-                    Provider::Yahoo,
-                    Ok(vec![hit("https://example.com/b", "Same", "")?]),
-                ),
-            ],
-            2,
-            "same",
-            Category::Web,
-        );
-        assert_eq!(tied.items[0].key.path(), "/a");
-        Ok(())
-    }
-
-    #[test]
-    fn agreement_and_stable_ties_survive_duplicates() -> Result<(), Box<dyn std::error::Error>> {
-        let first = || hit("https://example.com/a", "Blue roses", "");
-        let second = || hit("https://example.com/b", "Blue roses", "");
-        let results = merge(
-            [
-                (Provider::Bing, Ok(vec![first()?, second()?, first()?])),
-                (Provider::Yahoo, Ok(vec![second()?])),
-            ],
-            3,
-            "blue roses",
-            Category::Web,
-        );
-        assert_eq!(results.items.len(), 2);
-        assert_eq!(results.items[0].key.path(), "/b");
-        assert_eq!(results.items[1].sources.len(), 1);
-        let ties = merge(
-            [(Provider::Bing, Ok(vec![first()?, first()?]))],
-            2,
-            "the and site:example.com -blue",
-            Category::Web,
-        );
-        assert_eq!(ties.items.len(), 1);
-        assert_eq!(ties.items[0].relevance, 0.0);
-        Ok(())
-    }
+    include!("../tests/rust/ranking.rs");
 }

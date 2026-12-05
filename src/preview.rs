@@ -2,39 +2,51 @@ use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use reqwest::{Client, Url, header};
-use tokio::task::JoinSet;
+use tokio::{
+    task::JoinSet,
+    time::{Instant, timeout_at},
+};
 
 use crate::search::ResultItem;
 
-const MAX_THUMBNAILS: usize = 12;
+const MAX_THUMBNAILS: usize = 40;
+const CONCURRENT_THUMBNAILS: usize = 12;
+const PREVIEW_BUDGET: Duration = Duration::from_secs(4);
 const MAX_BYTES: usize = 96 * 1024;
 
 pub async fn attach(client: &Client, results: &mut [ResultItem]) {
+    let mut pending = candidates(results.iter().map(|item| item.hit.preview.as_ref())).into_iter();
     let mut tasks = JoinSet::new();
-    for (index, thumbnail) in results
-        .iter()
-        .enumerate()
-        .filter_map(|(index, result)| {
-            result
-                .hit
-                .preview
-                .as_ref()
-                .filter(|url| allowed(url))
-                .map(|url| (index, url))
-        })
-        .take(MAX_THUMBNAILS)
-    {
-        let (client, thumbnail) = (client.clone(), thumbnail.clone());
-        tasks.spawn(async move { (index, download(&client, thumbnail).await) });
-    }
-    while let Some(task) = tasks.join_next().await {
+    let deadline = Instant::now() + PREVIEW_BUDGET;
+    loop {
+        while tasks.len() < CONCURRENT_THUMBNAILS && Instant::now() < deadline {
+            let Some((index, url)) = pending.next() else {
+                break;
+            };
+            let client = client.clone();
+            tasks.spawn(async move { (index, download(&client, url).await) });
+        }
+        let Ok(Some(task)) = timeout_at(deadline, tasks.join_next()).await else {
+            break;
+        };
         if let Ok((index, preview)) = task {
             results[index].thumbnail = preview;
         }
     }
 }
 
-fn allowed(url: &Url) -> bool {
+fn candidates<'a>(previews: impl Iterator<Item = Option<&'a Url>>) -> Vec<(usize, Url)> {
+    previews
+        .take(MAX_THUMBNAILS)
+        .enumerate()
+        .filter_map(|(index, url)| {
+            url.filter(|url| allowed(url))
+                .map(|url| (index, url.clone()))
+        })
+        .collect()
+}
+
+pub fn allowed(url: &Url) -> bool {
     url.scheme() == "https"
         && url.port().is_none()
         && url.username().is_empty()
@@ -62,6 +74,24 @@ fn allowed(url: &Url) -> bool {
                     | "tse4.mm.bing.net"
             )
         )
+}
+
+fn allowed_wikimedia(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("upload.wikimedia.org")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && (url.path().starts_with("/wikipedia/commons/")
+            || url.path().starts_with("/wikipedia/en/"))
+}
+
+pub async fn wikimedia_thumbnail(client: &Client, url: Url) -> Option<String> {
+    if !allowed_wikimedia(&url) {
+        return None;
+    }
+    download(client, url).await
 }
 
 async fn download(client: &Client, url: Url) -> Option<String> {
@@ -102,39 +132,7 @@ fn inline_raster(bytes: &[u8]) -> Option<String> {
     Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn only_fetches_fixed_https_thumbnail_hosts_and_paths() -> Result<(), Box<dyn std::error::Error>>
-    {
-        for url in [
-            "https://ts2.mm.bing.net/th?id=preview",
-            "https://tse1.mm.bing.net/th?id=preview",
-            "https://th.bing.com/th/id/OPHS.sample",
-        ] {
-            assert!(allowed(&Url::parse(url)?));
-        }
-        for url in [
-            "https://tse1.mm.bing.net.example.test/th",
-            "https://127.0.0.1/th",
-            "http://tse1.mm.bing.net/th",
-            "https://tse1.mm.bing.net:444/th",
-            "https://example.test@tse1.mm.bing.net/th",
-            "https://www.bing.com/search?q=private",
-        ] {
-            assert!(!allowed(&Url::parse(url)?));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn inline_previews_are_raster_only() {
-        assert!(inline_raster(b"<svg></svg>").is_none());
-        assert!(
-            inline_raster(b"RIFF1234WEBP")
-                .is_some_and(|url| url.starts_with("data:image/webp;base64,"))
-        );
-    }
+    include!("../tests/rust/preview.rs");
 }

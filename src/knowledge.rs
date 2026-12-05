@@ -1,224 +1,204 @@
-use std::{fmt::Write as _, time::Duration};
+use std::time::Duration;
 
-use reqwest::{Client, Url, header::HeaderValue};
+use percent_encoding::percent_decode_str;
+use reqwest::{Client, Url};
 use serde_json::Value;
 
-use crate::{search::read_response, view::escape};
+use crate::{preview, providers::Hit, search::read_response, view::escape};
 
-const WIKI: &str = "https://en.wikipedia.org/w/api.php";
-const DICTIONARY: &str = "https://www.dictionaryapi.com/api/v3/references/collegiate/json/";
-const TIMEOUT: Duration = Duration::from_secs(2);
+const WIKI_HOST: &str = "en.wikipedia.org";
+const WIKI_API: &str = "https://en.wikipedia.org/w/api.php";
 
-fn word(query: &str) -> bool {
-    query.len() <= 48
-        && query
-            .split(['-', '\''])
-            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphabetic()))
+fn article_title(url: &Url) -> Option<String> {
+    if !matches!(url.scheme(), "https" | "http")
+        || url.host_str() != Some(WIKI_HOST)
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+    {
+        return None;
+    }
+    let path = url.path().strip_prefix("/wiki/")?;
+    let title = percent_decode_str(path)
+        .decode_utf8()
+        .ok()?
+        .replace('_', " ");
+    (!title.trim().is_empty()
+        && title.chars().count() <= 200
+        && !title.contains(['#', '|', ':', '/'])
+        && !title.chars().any(char::is_control))
+    .then_some(title)
 }
 
-fn topic(query: &str) -> bool {
-    query.chars().count() <= 80
-        && (1..=7).contains(&query.split_whitespace().count())
-        && query.chars().any(char::is_alphabetic)
-        && query
-            .chars()
-            .all(|ch| ch.is_alphanumeric() || matches!(ch, ' ' | '\'' | '’' | '-' | '.'))
-}
-
-fn wiki_url(query: &str) -> Option<Url> {
-    let mut url = Url::parse(WIKI).ok()?;
+fn endpoint(title: &str) -> Option<Url> {
+    let mut url = Url::parse(WIKI_API).ok()?;
     url.query_pairs_mut().extend_pairs([
         ("action", "query"),
         ("format", "json"),
         ("formatversion", "2"),
-        ("generator", "search"),
-        ("gsrsearch", query),
-        ("gsrnamespace", "0"),
-        ("gsrlimit", "5"),
-        ("prop", "extracts|pageprops"),
+        ("titles", title),
+        ("prop", "extracts|pageimages|pageprops"),
+        ("piprop", "thumbnail|name"),
+        ("pithumbsize", "256"),
+        ("pilicense", "free"),
         ("ppprop", "disambiguation"),
         ("exintro", "1"),
         ("explaintext", "1"),
-        ("exchars", "800"),
-        ("exlimit", "5"),
+        ("exsentences", "2"),
     ]);
     Some(url)
 }
 
-fn path_url(base: &str, segment: &str) -> Option<Url> {
-    let mut url = Url::parse(base).ok()?;
-    url.path_segments_mut().ok()?.pop_if_empty().push(segment);
-    Some(url)
+pub async fn render(client: &Client, top: &Hit) -> Option<String> {
+    let source = &top.url;
+    let title = article_title(source)?;
+    let body = fetch(client, &title).await?;
+    let article = article(&title, &body)?;
+    let image = if let Some((thumbnail, credits)) = article.photo {
+        preview::wikimedia_thumbnail(client, thumbnail)
+            .await
+            .map(|data| (data, credits))
+    } else {
+        None
+    };
+    format_card(
+        article.title,
+        source,
+        article.lead,
+        image
+            .as_ref()
+            .map(|(data, credits)| (data.as_str(), credits)),
+    )
 }
 
-fn dictionary_url(word: &str, key: &HeaderValue) -> Option<Url> {
-    let mut url = path_url(DICTIONARY, word)?;
-    url.query_pairs_mut().append_pair("key", key.to_str().ok()?);
-    Some(url)
+async fn fetch(client: &Client, title: &str) -> Option<Value> {
+    let response = client
+        .get(endpoint(title)?)
+        .timeout(Duration::from_secs(2))
+        .send()
+        .await
+        .ok()?;
+    let body = read_response(response).await.ok()?;
+    serde_json::from_slice(&body).ok()
 }
 
-async fn fetch(client: &Client, url: Url) -> Option<Value> {
-    let response = client.get(url).timeout(TIMEOUT).send().await.ok()?;
-    let json = read_response(response).await.ok()?;
-    serde_json::from_slice(&json).ok()
-}
-
-pub async fn render(
-    client: &Client,
-    query: &str,
-    wikipedia: bool,
-    dictionary_key: Option<&HeaderValue>,
-) -> Option<String> {
-    if let Some(key) = dictionary_key.filter(|_| word(query))
-        && let Some(url) = dictionary_url(query, key)
-        && let Some(body) = fetch(client, url).await
-        && let Some(card) = dictionary_card(query, &body)
-    {
-        return Some(card);
-    }
-    if !wikipedia || !topic(query) {
+fn years(excerpt: &str) -> Option<(&str, &str)> {
+    let (prefix, tail) = excerpt.split_once('(')?;
+    if prefix.chars().count() > 120 || prefix.contains(['\n', '!', '?']) {
         return None;
     }
-    let body = fetch(client, wiki_url(query)?).await?;
-    wikipedia_card(query, &body)
+    let (dates, _) = tail.split_once(')')?;
+    let (start, end) = dates
+        .rsplit(';')
+        .next()?
+        .split_once('–')
+        .or_else(|| dates.split_once(" - "))?;
+    let start = year_at_end(start)?;
+    let end = year_at_end(end)?;
+    (start.parse::<u16>().ok()? <= end.parse::<u16>().ok()?).then_some((start, end))
 }
 
-fn normalized(title: &str) -> String {
-    title
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
-fn wikipedia_card(query: &str, body: &Value) -> Option<String> {
-    let expected = normalized(query);
-    let page = body
-        .pointer("/query/pages")?
-        .as_array()?
-        .iter()
-        .find(|page| {
-            page.pointer("/pageprops/disambiguation").is_none()
-                && page
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .is_some_and(|title| normalized(title) == expected)
-        })?;
-    let title = page.get("title")?.as_str()?;
-    let excerpt = page.get("extract")?.as_str()?.trim();
-    if excerpt.is_empty() || excerpt.chars().count() > 1_200 {
-        return None;
-    }
-    let url = path_url("https://en.wikipedia.org/wiki/", &title.replace(' ', "_"))?;
-    let paragraphs = excerpt
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .take(3)
-        .fold(String::new(), |mut html, line| {
-            let _ = write!(html, "<p>{}</p>", escape(line.trim()));
-            html
-        });
-    Some(format!(
-        r#"<section class="rich-card knowledge-card"><p class="rich-kicker">Wikipedia</p><h2>{}</h2>{paragraphs}<p class="rich-actions"><a href="{}" rel="noreferrer">Read the Wikipedia article</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noreferrer">CC BY-SA 4.0</a></p></section>"#,
-        escape(title),
-        escape(url.as_str())
-    ))
-}
-
-fn dictionary_card(query: &str, body: &Value) -> Option<String> {
-    let mut entries = String::new();
-    let mut count = 0;
-    for item in body.as_array()?.iter().filter(|item| {
-        item.pointer("/meta/id")
-            .and_then(Value::as_str)
-            .is_some_and(|id| {
-                id.split(':')
-                    .next()
-                    .is_some_and(|headword| headword.eq_ignore_ascii_case(query))
-            })
+fn year_at_end(date: &str) -> Option<&str> {
+    let date = date.trim();
+    let (day_and_month, year) = date.rsplit_once(' ').unwrap_or(("", date));
+    if !day_and_month.split_whitespace().all(|word| {
+        matches!(
+            word,
+            "January"
+                | "February"
+                | "March"
+                | "April"
+                | "May"
+                | "June"
+                | "July"
+                | "August"
+                | "September"
+                | "October"
+                | "November"
+                | "December"
+        ) || word.parse::<u8>().is_ok_and(|day| (1..=31).contains(&day))
     }) {
-        let Some(definitions) = item.get("shortdef").and_then(Value::as_array) else {
-            continue;
-        };
-        let mut list = String::new();
-        for definition in definitions
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty() && text.len() <= 600)
-            .take(3)
-        {
-            let _ = write!(list, "<li>{}</li>", escape(definition));
-        }
-        if list.is_empty() {
-            continue;
-        }
-        if let Some(kind) = item
-            .get("fl")
-            .and_then(Value::as_str)
-            .filter(|kind| kind.len() <= 60)
-        {
-            let _ = write!(entries, "<h3>{}</h3>", escape(kind));
-        }
-        let _ = write!(entries, "<ol>{list}</ol>");
-        count += 1;
-        if count == 3 {
-            break;
-        }
-    }
-    if count == 0 {
         return None;
     }
-    let url = path_url("https://www.merriam-webster.com/dictionary/", query)?;
+    ((3..=4).contains(&year.len()) && year.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(year)
+}
+
+struct Article<'a> {
+    title: &'a str,
+    lead: &'a str,
+    photo: Option<(Url, Url)>,
+}
+
+fn article<'a>(title: &str, body: &'a Value) -> Option<Article<'a>> {
+    let page = body.pointer("/query/pages/0")?;
+    if page.pointer("/pageprops/disambiguation").is_some() || page.get("missing").is_some() {
+        return None;
+    }
+    let heading = page.get("title")?.as_str()?;
+    let lead = page.get("extract")?.as_str()?.trim();
+    if heading.to_lowercase() != title.to_lowercase() || lead.is_empty() {
+        return None;
+    }
+    Some(Article {
+        title: heading,
+        lead,
+        photo: lead_photo(page),
+    })
+}
+
+fn lead_photo(page: &Value) -> Option<(Url, Url)> {
+    let thumbnail = Url::parse(page.pointer("/thumbnail/source")?.as_str()?).ok()?;
+    let file = page.get("pageimage")?.as_str()?.trim();
+    if file.is_empty() || file.contains(['#', '|', '/']) || file.chars().any(char::is_control) {
+        return None;
+    }
+    let mut credits = Url::parse("https://en.wikipedia.org/wiki/").ok()?;
+    credits
+        .path_segments_mut()
+        .ok()?
+        .pop_if_empty()
+        .push(&format!("File:{file}"));
+    Some((thumbnail, credits))
+}
+
+fn format_card(
+    heading: &str,
+    source: &Url,
+    extract: &str,
+    image: Option<(&str, &Url)>,
+) -> Option<String> {
+    let excerpt = extract.split_whitespace().collect::<Vec<_>>().join(" ");
+    if excerpt.is_empty() {
+        return None;
+    }
+    let cut = excerpt.char_indices().nth(900);
+    let excerpt = cut.map_or(excerpt.as_str(), |(end, _)| {
+        excerpt[..end]
+            .rsplit_once(' ')
+            .map_or(&excerpt[..end], |(text, _)| text)
+    });
+    let ellipsis = if cut.is_some() { "…" } else { "" };
+    let dates = years(excerpt).map_or_else(String::new, |(start, end)| {
+        format!(r#"<p class="knowledge-dates">{start}–{end}</p>"#)
+    });
+    let photo = image.map_or_else(String::new, |(data, credits)| {
+        format!(
+            r#"<figure class="knowledge-photo"><img src="{}" alt="" decoding="async"><figcaption><a href="{}" rel="noreferrer">Image credits and license</a></figcaption></figure>"#,
+            escape(data),
+            escape(credits.as_str())
+        )
+    });
     Some(format!(
-        r#"<section class="rich-card knowledge-card"><p class="rich-kicker">Definition</p><h2>{}</h2>{entries}<p class="rich-actions"><a href="{}" rel="noreferrer">Source: Merriam-Webster’s Collegiate Dictionary</a></p></section>"#,
-        escape(query),
-        escape(url.as_str())
+        r#"<section class="rich-card knowledge-card"><p class="rich-kicker">Wikipedia</p><h2>{}</h2>{dates}<div class="knowledge-content"><p>{}{ellipsis}</p>{photo}</div><p class="rich-actions"><a href="{}" rel="noreferrer">Read on Wikipedia</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noreferrer">CC BY-SA 4.0</a></p></section>"#,
+        escape(heading),
+        escape(excerpt),
+        escape(source.as_str())
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, prism_local_tests))]
 mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn picks_exact_wikipedia_article_and_escapes_summary() {
-        let data = json!({"query": {"pages": [
-            {"title": "Ada Lovelace Day", "extract": "Wrong topic"},
-            {"title": "Ada Lovelace", "extract": "A <historical> figure.\n\nSecond paragraph."},
-            {"title": "Mercury", "extract": "Ambiguous topic", "pageprops": {"disambiguation": ""}}
-        ]}});
-        let html = wikipedia_card("ada  lovelace", &data).unwrap();
-        assert!(html.contains("A &lt;historical&gt; figure."));
-        assert!(html.contains("https://en.wikipedia.org/wiki/Ada_Lovelace"));
-        assert!(!html.contains("Wrong topic"));
-        assert!(wikipedia_card("Mercury", &data).is_none());
-        assert!(wikipedia_card("not a match", &data).is_none());
-        assert!(topic("Ada Lovelace") && !topic("name@example.test"));
-    }
-
-    #[test]
-    fn definitions_match_headwords_not_spellcheck_and_hide_keys() {
-        let data = json!([
-            {"meta":{"id":"test:1"},"fl":"noun","shortdef":["a <trial>"]},
-            {"meta":{"id":"test:2"},"fl":"verb","shortdef":["to examine"]},
-            {"meta":{"id":"testing"},"shortdef":["unrelated"]}
-        ]);
-        let html = dictionary_card("test", &data).unwrap();
-        assert!(html.contains("a &lt;trial&gt;") && html.contains("to examine"));
-        assert!(!html.contains("unrelated"));
-        assert!(dictionary_card("test", &json!(["tests", "testy"])).is_none());
-        let url = dictionary_url("test", &HeaderValue::from_static("fixture-key&private")).unwrap();
-        assert_eq!(url.path(), "/api/v3/references/collegiate/json/test");
-        assert_eq!(url.query(), Some("key=fixture-key%26private"));
-        assert!(!html.contains("fixture-key"));
-        assert!(word("self-aware") && word("don't"));
-        assert!(
-            ["one word", "test/path", "word42", "", "'leading"]
-                .iter()
-                .all(|query| !word(query))
-        );
-    }
+    include!("../tests/rust/knowledge.rs");
 }

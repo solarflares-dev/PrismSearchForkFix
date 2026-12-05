@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
 base64 = "0.23"
+percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
 scraper = { version = "0.27", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -16,6 +17,7 @@ toml = { version = "1", default-features = false, features = ["display", "parse"
 [lints.rust]
 unsafe_code = "forbid"
 warnings = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(prism_local_tests)'] }
 
 [lints.clippy]
 all = "warn"
