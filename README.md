@@ -126,7 +126,7 @@ For interactive place maps, enable **Interactive map previews** in Settings. It 
 
 ## Use as a browser search engine
 
-Enable **URL search** under **Settings → Search behavior**. In Zen, add a custom search engine named **PrismSearch** with this search URL:
+Enable **URL search** under **Settings → Search behavior**. In your web browser, add a custom search engine named **PrismSearch** with this search URL:
 
 ```text
 http://127.0.0.1:8080/search?q=%s
